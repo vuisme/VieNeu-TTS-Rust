@@ -38,6 +38,7 @@ pub struct HardwareTelemetrySnapshot {
     pub app_ram_mb: u64,
     pub app_base_ram_mb: u64,
     pub model_ram_mb: u64,
+    pub os_cache_ram_mb: u64,
     pub app_share_used_pct: f64,
     pub app_share_total_pct: f64,
     pub model_share_total_pct: f64,
@@ -112,10 +113,10 @@ impl HardwareMonitor {
                 && let Some(prev_t) = inner.last_sample_at
                 && now.duration_since(prev_t) < MIN_SAMPLE_INTERVAL
                 && let Some(mut snap) = inner.last_snapshot.clone()
+                && snap.model_loaded == model_loaded
             {
                 snap.device_mode = if want_cuda { "GPU" } else { "CPU" }.to_string();
                 snap.backend_label = backend_label.to_string();
-                snap.model_loaded = model_loaded;
                 return snap;
             }
             inner.nvidia_smi_path.clone()
@@ -157,7 +158,7 @@ impl HardwareMonitor {
                 None => app_ram_mb,
             });
         }
-        let (app_base_ram_mb, model_ram_mb) =
+        let (app_base_ram_mb, model_ram_mb, os_cache_ram_mb) =
             split_app_and_model_ram(app_ram_mb, inner.idle_baseline_mb, model_loaded);
         let app_share_used_pct = if ram_used_mb > 0 {
             (((app_ram_mb as f64 / ram_used_mb as f64) * 100.0).clamp(0.0, 100.0) * 10.0).round()
@@ -201,6 +202,7 @@ impl HardwareMonitor {
             app_ram_mb,
             app_base_ram_mb,
             model_ram_mb,
+            os_cache_ram_mb,
             app_share_used_pct,
             app_share_total_pct,
             model_share_total_pct,
@@ -225,26 +227,32 @@ fn split_app_and_model_ram(
     app_ram_mb: u64,
     idle_baseline_mb: Option<u64>,
     model_loaded: bool,
-) -> (u64, u64) {
-    if !model_loaded {
-        return (app_ram_mb, 0);
+) -> (u64, u64, u64) {
+    if model_loaded {
+        let base = idle_baseline_mb.unwrap_or_else(|| app_ram_mb.min(96));
+        let model = app_ram_mb.saturating_sub(base);
+        return (app_ram_mb.saturating_sub(model), model, 0);
     }
-    let base = idle_baseline_mb.unwrap_or_else(|| app_ram_mb.min(96));
-    let model = app_ram_mb.saturating_sub(base);
-    (app_ram_mb.saturating_sub(model), model)
+    if let Some(base) = idle_baseline_mb
+        && app_ram_mb > base.saturating_add(48)
+    {
+        // Unloaded, but OS/runtime heap cache still holds residual pages above startup baseline.
+        return (base, 0, app_ram_mb.saturating_sub(base));
+    }
+    (app_ram_mb, 0, 0)
 }
 
 fn read_process_rss_mb() -> Option<u64> {
     #[cfg(target_os = "linux")]
     {
         let raw = std::fs::read_to_string("/proc/self/status").ok()?;
-        let kb = parse_linux_vm_rss_kb(&raw)?;
+        let kb = parse_linux_private_rss_kb(&raw)?;
         return Some(kb / 1024);
     }
     #[cfg(target_os = "windows")]
     {
         #[repr(C)]
-        struct ProcessMemoryCounters {
+        struct ProcessMemoryCountersEx {
             cb: u32,
             page_fault_count: u32,
             peak_working_set_size: usize,
@@ -255,18 +263,19 @@ fn read_process_rss_mb() -> Option<u64> {
             quota_non_paged_pool_usage: usize,
             pagefile_usage: usize,
             peak_pagefile_usage: usize,
+            private_usage: usize,
         }
         #[link(name = "kernel32")]
         unsafe extern "system" {
             fn GetCurrentProcess() -> *mut std::ffi::c_void;
             fn K32GetProcessMemoryInfo(
                 process: *mut std::ffi::c_void,
-                ppsmem_counters: *mut ProcessMemoryCounters,
+                ppsmem_counters: *mut ProcessMemoryCountersEx,
                 cb: u32,
             ) -> i32;
         }
-        let mut pmc = ProcessMemoryCounters {
-            cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
+        let mut pmc = ProcessMemoryCountersEx {
+            cb: std::mem::size_of::<ProcessMemoryCountersEx>() as u32,
             page_fault_count: 0,
             peak_working_set_size: 0,
             working_set_size: 0,
@@ -276,11 +285,22 @@ fn read_process_rss_mb() -> Option<u64> {
             quota_non_paged_pool_usage: 0,
             pagefile_usage: 0,
             peak_pagefile_usage: 0,
+            private_usage: 0,
         };
-        // SAFETY: `pmc.cb` matches the exact Win32 struct size and `GetCurrentProcess` returns a valid pseudo-handle.
+        // SAFETY: `pmc.cb` matches the exact Win32 PROCESS_MEMORY_COUNTERS_EX struct size and
+        // `GetCurrentProcess` returns a valid pseudo-handle.
         let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut pmc, pmc.cb) };
         if ok != 0 {
-            return Some((pmc.working_set_size as u64) / (1024 * 1024));
+            // Resident private memory (matches Windows Task Manager's Memory column and excludes
+            // shared read-only DLL images like cublasLt64_12.dll / system DLLs).
+            let bytes = if pmc.private_usage > 0 && pmc.working_set_size > 0 {
+                pmc.working_set_size.min(pmc.private_usage)
+            } else if pmc.private_usage > 0 {
+                pmc.private_usage
+            } else {
+                pmc.working_set_size
+            };
+            return Some((bytes as u64) / (1024 * 1024));
         }
         return None;
     }
@@ -306,14 +326,21 @@ fn read_process_rss_mb() -> Option<u64> {
     }
 }
 
-fn parse_linux_vm_rss_kb(status_text: &str) -> Option<u64> {
+fn parse_linux_private_rss_kb(status_text: &str) -> Option<u64> {
+    let mut vm_rss: Option<u64> = None;
     for line in status_text.lines() {
-        if let Some(rest) = line.strip_prefix("VmRSS:") {
-            let val = rest.split_whitespace().next()?.parse::<u64>().ok()?;
+        if let Some(rest) = line.strip_prefix("RssAnon:")
+            && let Ok(val) = rest.split_whitespace().next().unwrap_or("").parse::<u64>()
+        {
             return Some(val);
         }
+        if let Some(rest) = line.strip_prefix("VmRSS:")
+            && let Ok(val) = rest.split_whitespace().next().unwrap_or("").parse::<u64>()
+        {
+            vm_rss = Some(val);
+        }
     }
-    None
+    vm_rss
 }
 
 fn sample_cpu_percent(state: &mut CpuTimesState, _cores: usize) -> Option<f64> {
@@ -568,9 +595,23 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_linux_vm_rss_kb() {
-        let sample = "Name:\tvieneu-studio\nVmSize:\t1048576 kB\nVmRSS:\t  245760 kB\nThreads:\t8\n";
-        assert_eq!(parse_linux_vm_rss_kb(sample), Some(245_760));
+    fn test_parse_linux_private_rss_kb() {
+        let with_anon =
+            "Name:\tvieneu-studio\nVmSize:\t1048576 kB\nVmRSS:\t  600000 kB\nRssAnon:\t  42000 kB\nThreads:\t8\n";
+        assert_eq!(parse_linux_private_rss_kb(with_anon), Some(42_000));
+
+        let fallback = "Name:\tvieneu-studio\nVmSize:\t1048576 kB\nVmRSS:\t  245760 kB\nThreads:\t8\n";
+        assert_eq!(parse_linux_private_rss_kb(fallback), Some(245_760));
+    }
+
+    #[test]
+    fn test_split_app_and_model_ram_handles_unload_cache() {
+        // Loaded: baseline 38 MB -> 38 MB app + 800 MB model
+        assert_eq!(split_app_and_model_ram(838, Some(38), true), (38, 800, 0));
+        // Unloaded cleanly: small variance stays under app base, 0 OS cache
+        assert_eq!(split_app_and_model_ram(42, Some(38), false), (42, 0, 0));
+        // Unloaded with residual OS/runtime standby pages: never inflate app base RAM
+        assert_eq!(split_app_and_model_ram(218, Some(38), false), (38, 0, 180));
     }
 
     #[test]

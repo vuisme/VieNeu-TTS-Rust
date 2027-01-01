@@ -520,10 +520,13 @@
 
     const appMb = Number(t.app_ram_mb || 0);
     const modelMb = Number(t.model_ram_mb || 0);
-    const appBaseMb = typeof t.app_base_ram_mb === "number" ? t.app_base_ram_mb : Math.max(0, appMb - modelMb);
+    const osCacheMb = Number(t.os_cache_ram_mb || 0);
+    const appBaseMb = typeof t.app_base_ram_mb === "number"
+      ? t.app_base_ram_mb
+      : Math.max(0, appMb - modelMb - osCacheMb);
     const totalMb = Number(t.ram_total_mb || 0);
     const usedMb = Number(t.ram_used_mb || 0);
-    const otherMb = Math.max(0, usedMb - appMb);
+    const otherMb = Math.max(0, usedMb - appBaseMb - modelMb);
     const shareUsedPct = typeof t.app_share_used_pct === "number"
       ? t.app_share_used_pct
       : (usedMb > 0 ? Math.min(100, (appMb / usedMb) * 100) : 0);
@@ -547,7 +550,9 @@
         const totTxt = shareUsedPct >= 0.5 ? ` · Tổng ${shareUsedPct.toFixed(shareUsedPct < 10 ? 1 : 0)}%` : "";
         $("hwPopModelShare").textContent = `${formatMemLong(modelMb)}${totTxt}`;
       } else if (t.model_loaded) {
-        $("hwPopModelShare").textContent = "Đang nạp…";
+        $("hwPopModelShare").textContent = "Đang nạp";
+      } else if (osCacheMb > 0) {
+        $("hwPopModelShare").textContent = `Đã dọn · đệm OS ${formatMemLong(osCacheMb)}`;
       } else {
         $("hwPopModelShare").textContent = "Đã dọn (0 MB)";
       }

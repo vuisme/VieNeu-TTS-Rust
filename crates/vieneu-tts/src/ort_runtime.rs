@@ -1150,14 +1150,28 @@ pub fn detect_linux_glibc_version() -> Option<(u32, u32)> {
 pub fn trim_process_memory() {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapCompact};
-        // SAFETY: `GetProcessHeap` returns the current process heap handle; `HeapCompact` with
-        // flags=0 coalesces and decommits unused free blocks safely.
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut c_void;
+            fn GetProcessHeaps(number_of_heaps: u32, process_heaps: *mut *mut c_void) -> u32;
+            fn HeapCompact(h_heap: *mut c_void, dw_flags: u32) -> usize;
+            fn SetProcessWorkingSetSize(
+                h_process: *mut c_void,
+                dw_minimum_working_set_size: usize,
+                dw_maximum_working_set_size: usize,
+            ) -> i32;
+        }
+        // SAFETY: Standard kernel32 heap & working-set trim APIs called on the current process
+        // after model weights and ONNX/Candle sessions have been dropped.
         unsafe {
-            let heap = GetProcessHeap();
-            if !heap.is_null() {
-                let _ = HeapCompact(heap, 0);
+            let mut heaps = [std::ptr::null_mut::<c_void>(); 64];
+            let count = GetProcessHeaps(heaps.len() as u32, heaps.as_mut_ptr()) as usize;
+            for &h in heaps.iter().take(count.min(heaps.len())) {
+                if !h.is_null() {
+                    let _ = HeapCompact(h, 0);
+                }
             }
+            let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
         }
     }
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
