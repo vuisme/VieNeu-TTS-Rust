@@ -2257,39 +2257,15 @@ input[type="range"].slider::-moz-range-thumb {
   color: var(--accent);
 }
 
-/* Basalt 3-Hex Staggered Wave Indicator (inspired by Basalt #chat .hx) */
-.basalt-hx-wave {
-  display: inline-flex;
-  align-items: center;
-  gap: 2.5px;
-  height: 14px;
-}
-
-.basalt-hx-wave svg {
-  width: 7px;
-  height: 8px;
-  fill: var(--accent);
-  animation: basaltHxWave 1.05s ease-in-out infinite;
-}
-
-.basalt-hx-wave svg:nth-child(2) {
-  animation-delay: 0.15s;
-}
-
-.basalt-hx-wave svg:nth-child(3) {
-  animation-delay: 0.3s;
-}
-
-@keyframes basaltHxWave {
-  0%, 100% { opacity: 0.34; transform: scale(0.84) translateY(0.5px); }
-  50% { opacity: 1; transform: scale(1.12) translateY(-1px); }
+.synth-btn-group.is-busy #synthBtnIcon {
+  display: none;
 }
 
 .synth-btn-group.is-busy .synth-main-btn,
 .synth-btn-group.is-busy .synth-main-btn:disabled {
-  min-width: 268px;
+  min-width: 252px;
   justify-content: flex-start;
-  padding-left: 14px;
+  padding-left: 15px;
   padding-right: 84px;
   background: hsl(24, 15%, 10%);
   color: var(--text-primary);
@@ -2315,10 +2291,6 @@ input[type="range"].slider::-moz-range-thumb {
   display: inline-block;
 }
 
-.synth-btn-group.is-busy #synthBtnIcon {
-  color: var(--accent);
-}
-
 .synth-btn-group.is-cancelling .synth-btn-fill {
   background-image: none;
   background: hsla(4, 78%, 58%, 0.18);
@@ -2330,12 +2302,7 @@ input[type="range"].slider::-moz-range-thumb {
   box-shadow: none;
 }
 
-.synth-btn-group.is-cancelling .basalt-hx-wave svg {
-  fill: var(--danger);
-}
-
-.synth-btn-group.is-cancelling .synth-btn-pct,
-.synth-btn-group.is-cancelling #synthBtnIcon {
+.synth-btn-group.is-cancelling .synth-btn-pct {
   color: var(--danger);
 }
 

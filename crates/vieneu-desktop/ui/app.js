@@ -966,10 +966,6 @@
     } catch {}
   }
 
-  const BASALT_HX_WAVE_HTML = `<span class="basalt-hx-wave" aria-hidden="true">${
-    '<svg viewBox="0 0 9 10"><polygon points="4.5,0.4 8.6,2.7 8.6,7.3 4.5,9.6 0.4,7.3 0.4,2.7"/></svg>'.repeat(3)
-  }</span>`;
-
   // Basalt-inspired Hexagonal Ember Lattice + Forward-Pass Sweep + Neural Sparks & Ripples
   const SynthBasaltFX = (() => {
     let raf = 0;
@@ -1208,7 +1204,7 @@
       const grp = $("synthBtnGroup");
       if (grp) grp.classList.add("is-cancelling");
       SynthBasaltFX.setCancelling(true);
-      $("synthBtnLabel").textContent = "Đang huỷ…";
+      $("synthBtnLabel").textContent = "Đang huỷ";
       return;
     }
 
@@ -1220,7 +1216,7 @@
     const pctEl = $("synthBtnPct");
     if (pctEl) pctEl.textContent = `${Math.round(clamped)}%`;
     if (stage) {
-      $("synthBtnLabel").textContent = stage;
+      $("synthBtnLabel").textContent = stage.replace(/[…\.]+$/u, "").trim();
     }
   }
 
@@ -1256,8 +1252,8 @@
     const cancelBtn = $("cancelSynthBtn");
     if (cancelBtn) cancelBtn.disabled = true;
     const cancelLabel = $("cancelSynthLabel");
-    if (cancelLabel) cancelLabel.textContent = "Đang huỷ…";
-    $("synthBtnLabel").textContent = "Đang huỷ…";
+    if (cancelLabel) cancelLabel.textContent = "Đang huỷ";
+    $("synthBtnLabel").textContent = "Đang huỷ";
 
     try {
       await apiFetch("/api/synthesize/cancel", {
@@ -1296,8 +1292,7 @@
     if (cancelBtn) cancelBtn.disabled = false;
     const cancelLabel = $("cancelSynthLabel");
     if (cancelLabel) cancelLabel.textContent = "Huỷ";
-    $("synthBtnIcon").innerHTML = BASALT_HX_WAVE_HTML;
-    $("synthBtnLabel").textContent = "Đang chuẩn bị…";
+    $("synthBtnLabel").textContent = "Đang chuẩn bị";
     const pctEl = $("synthBtnPct");
     if (pctEl) pctEl.textContent = "4%";
     const fill = $("synthBtnFill");
