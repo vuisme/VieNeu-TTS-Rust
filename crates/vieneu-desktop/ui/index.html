@@ -274,6 +274,11 @@
               placeholder="Gõ hoặc dán đoạn văn bản bạn muốn nghe… (Ctrl + Enter để đọc ngay)"
             >Xin chào! Chúc bạn một ngày làm việc thật nhẹ nhàng và hiệu quả. Bạn có thể nhập bất kỳ đoạn văn bản nào vào đây để lắng nghe giọng đọc tự nhiên.</textarea>
 
+            <div class="inline-tag-bar" id="inlineTagBar" aria-label="Chèn thẻ biểu cảm và ngắt nghỉ">
+              <span class="inline-tag-label">Chèn thẻ</span>
+              <div class="inline-tag-list" id="inlineTagChips"></div>
+            </div>
+
             <div class="composer-footer">
               <div class="composer-meta">
                 <span id="charCounter">0 ký tự</span>
@@ -356,44 +361,6 @@
             <select id="studioVoiceSelect" class="select"></select>
           </div>
 
-          <div class="controls-row-2" style="margin-bottom:12px;">
-            <div class="field">
-              <label class="field-label" for="prosodySelect">Ngữ điệu</label>
-              <select id="prosodySelect" class="select">
-                <option value="auto" selected>Tự động</option>
-                <option value="expressive">Truyền cảm</option>
-                <option value="off">Đều giọng</option>
-              </select>
-            </div>
-            <div class="field">
-              <label class="field-label" for="styleSelect">Phong cách</label>
-              <select id="styleSelect" class="select">
-                <option value="auto" selected>Tự động</option>
-                <option value="tu_nhien">Tự nhiên</option>
-                <option value="tin_tuc">Tin tức</option>
-                <option value="doc_truyen">Kể chuyện</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="field" style="margin-bottom:12px;">
-            <div class="field-label">
-              <span>Cảm xúc</span>
-              <span class="field-val" id="emotionActiveLabel">Bình thường</span>
-            </div>
-            <div class="chip-grid" id="emotionChips"></div>
-          </div>
-
-          <div class="field" style="margin-bottom:12px;">
-            <div class="field-label">
-              <label for="emotionStrengthSlider">Độ biểu cảm</label>
-              <span class="field-val" id="emotionStrengthVal">1.0</span>
-            </div>
-            <input type="range" id="emotionStrengthSlider" class="slider" min="0" max="2" step="0.1" value="1.0" />
-          </div>
-
-          <div class="control-divider"></div>
-
           <div class="field" style="margin-bottom:12px;">
             <div class="field-label">
               <label for="speedSlider">Tốc độ đọc</label>
@@ -411,6 +378,54 @@
               <option value="opus">OGG / Opus</option>
               <option value="aac">M4A / AAC</option>
             </select>
+          </div>
+
+          <div class="control-divider"></div>
+
+          <button type="button" class="accordion-trigger" id="expExpressToggleBtn" aria-expanded="false">
+            <span class="accordion-title-wrap">
+              <span>Cảm xúc &amp; phong cách</span>
+              <span class="exp-badge">Thử nghiệm</span>
+            </span>
+            <span class="chevron" data-icon="chevronDown" data-icon-class="icon-sm"></span>
+          </button>
+          <div class="accordion-body" id="expExpressBody">
+            <p class="exp-note">Tính năng đang thử nghiệm — hiệu quả có thể khác nhau tuỳ giọng đọc. Để chèn biểu cảm chính thức, dùng thanh <strong>Chèn thẻ</strong> dưới ô văn bản.</p>
+            <div class="controls-row-2" style="margin-bottom:12px;">
+              <div class="field">
+                <label class="field-label" for="prosodySelect">Ngữ điệu</label>
+                <select id="prosodySelect" class="select">
+                  <option value="auto" selected>Tự động</option>
+                  <option value="expressive">Truyền cảm</option>
+                  <option value="off">Đều giọng</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="styleSelect">Phong cách</label>
+                <select id="styleSelect" class="select">
+                  <option value="auto" selected>Tự động</option>
+                  <option value="tu_nhien">Tự nhiên</option>
+                  <option value="tin_tuc">Tin tức</option>
+                  <option value="doc_truyen">Kể chuyện</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field" style="margin-bottom:12px;">
+              <div class="field-label">
+                <span>Cảm xúc</span>
+                <span class="field-val" id="emotionActiveLabel">Bình thường</span>
+              </div>
+              <div class="chip-grid" id="emotionChips"></div>
+            </div>
+
+            <div class="field" style="margin-bottom:4px;">
+              <div class="field-label">
+                <label for="emotionStrengthSlider">Độ biểu cảm</label>
+                <span class="field-val" id="emotionStrengthVal">1.0</span>
+              </div>
+              <input type="range" id="emotionStrengthSlider" class="slider" min="0" max="2" step="0.1" value="1.0" />
+            </div>
           </div>
 
           <div class="control-divider"></div>

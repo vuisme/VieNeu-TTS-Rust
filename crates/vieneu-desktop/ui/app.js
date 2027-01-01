@@ -13,6 +13,26 @@
     { label: "Đời thường", text: "Tối nay rảnh không, mình ghé quán quen làm ly cà phê rồi tâm sự vài chuyện vui nhé!" },
   ];
 
+  // Officially supported inline tags parsed by `crates/vieneu-tts/src/prosody.rs`
+  const INLINE_TAGS = [
+    // Trained neural paralinguistic tokens (<|emotion_1..3|>)
+    { tag: "[cười]", kind: "neural", tip: "Tiếng cười tự nhiên (hiệu ứng chính thức)" },
+    { tag: "[thở dài]", kind: "neural", tip: "Tiếng thở dài tự nhiên (hiệu ứng chính thức)" },
+    { tag: "[hắng giọng]", kind: "neural", tip: "Tiếng hắng giọng (hiệu ứng chính thức)" },
+    { sep: true },
+    // Explicit silence pauses
+    { tag: "[nghỉ]", kind: "pause", tip: "Ngắt nghỉ ngắn 0.45 giây" },
+    { tag: "[nghỉ 1s]", kind: "pause", tip: "Ngắt nghỉ 1 giây" },
+    { tag: "[nghỉ 2s]", kind: "pause", tip: "Ngắt nghỉ 2 giây" },
+    { sep: true },
+    // Spoken Vietnamese conversational cues
+    { tag: "[ừm]", kind: "cue", tip: "Từ đệm ngập ngừng tự nhiên" },
+    { tag: "[ờm]", kind: "cue", tip: "Từ đệm suy nghĩ" },
+    { tag: "[ồ]", kind: "cue", tip: "Thán từ ngạc nhiên" },
+    { tag: "[á]", kind: "cue", tip: "Thán từ giật mình" },
+    { tag: "[suỵt]", kind: "cue", tip: "Thì thầm ra hiệu im lặng" },
+  ];
+
   const EMOTIONS = [
     { id: "neutral", label: "Bình thường" },
     { id: "happy", label: "Vui vẻ" },
@@ -2660,16 +2680,50 @@
       }
     });
 
-    // Templates
-    $("promptTemplates").innerHTML = PROMPT_TEMPLATES.map(
-      (t, i) => `<button type="button" class="chip" data-tpl="${i}">${esc(t.label)}</button>`
-    ).join("");
+    // Templates (sample text only)
+    $("promptTemplates").innerHTML =
+      `<span class="template-strip-label">Văn bản mẫu</span>` +
+      PROMPT_TEMPLATES.map(
+        (t, i) => `<button type="button" class="chip" data-tpl="${i}">${esc(t.label)}</button>`
+      ).join("");
     $("promptTemplates").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-tpl]");
       if (!btn) return;
       $("ttsTextInput").value = PROMPT_TEMPLATES[Number(btn.dataset.tpl)].text;
       updateComposerStats();
     });
+
+    // Official inline emotion & pause tags inserted at cursor
+    const insertTagAtCursor = (el, tag) => {
+      if (!el) return;
+      const val = el.value || "";
+      const start = typeof el.selectionStart === "number" ? el.selectionStart : val.length;
+      const end = typeof el.selectionEnd === "number" ? el.selectionEnd : val.length;
+      const scrollTop = el.scrollTop;
+      const before = val.slice(0, start);
+      const after = val.slice(end);
+      const needLeadingSpace = before.length > 0 && !/[\s(\[{“"']$/.test(before);
+      const needTrailingSpace = after.length === 0 || !/^[\s,.;:!?)\]}”"']/.test(after);
+      const chunk = `${needLeadingSpace ? " " : ""}${tag}${needTrailingSpace ? " " : ""}`;
+      el.value = before + chunk + after;
+      const caret = before.length + chunk.length;
+      el.focus();
+      el.setSelectionRange(caret, caret);
+      el.scrollTop = scrollTop;
+      updateComposerStats();
+    };
+    if ($("inlineTagChips")) {
+      $("inlineTagChips").innerHTML = INLINE_TAGS.map((item) =>
+        item.sep
+          ? `<span class="tag-insert-sep" aria-hidden="true"></span>`
+          : `<button type="button" class="tag-insert-chip kind-${item.kind}" data-insert-tag="${esc(item.tag)}" title="${esc(item.tip)}">${esc(item.tag)}</button>`
+      ).join("");
+      $("inlineTagChips").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-insert-tag]");
+        if (!btn) return;
+        insertTagAtCursor($("ttsTextInput"), btn.dataset.insertTag);
+      });
+    }
 
     // Emotion chips
     $("emotionChips").innerHTML = EMOTIONS.map(
@@ -2756,6 +2810,7 @@
         btn.setAttribute("aria-expanded", open ? "true" : "false");
       });
     };
+    wireAccordion("expExpressToggleBtn", "expExpressBody");
     wireAccordion("advToggleBtn", "advBody");
     wireAccordion("externalHubToggleBtn", "externalHubBody");
     wireAccordion("macGuideToggleBtn", "macGuideBody");
