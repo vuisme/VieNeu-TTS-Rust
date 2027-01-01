@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.9-beta.1"
+  #define MyAppVersion "0.2.9-beta.2"
 #endif
 #ifndef StageDir
   #define StageDir "..\..\dist\VieNeu-TTS-Rust-windows-x86_64"

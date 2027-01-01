@@ -395,7 +395,7 @@
     const rt = data.runtime || {};
     const st = data.storage || {};
     const hw = data.hardware || {};
-    const ver = data.version || "0.2.9-beta.1";
+    const ver = data.version || "0.2.9-beta.2";
 
     $("settingsVersionText").textContent = `v${ver}`;
     $("updCurrentVer").textContent = `v${ver}`;
@@ -1868,7 +1868,7 @@
   function renderUpdateModal(info) {
     state.updateInfo = info;
     const pill = $("versionUpdateBtn");
-    const curVer = info.current_version || "0.2.9-beta.1";
+    const curVer = info.current_version || "0.2.9-beta.2";
     const latestVer = info.latest_version || curVer;
     $("updCurrentVer").textContent = `v${curVer}`;
     $("updLatestVer").textContent = `v${latestVer}`;
