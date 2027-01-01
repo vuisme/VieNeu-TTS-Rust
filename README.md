@@ -22,7 +22,7 @@ Gồm thư viện Rust (`vieneu-tts`), CLI (`vieneu`) và HTTP API tương thíc
 > - **Từ `v0.2.6` / `v0.2.5`:** **Ngữ cảnh → Ngữ điệu tự động (`--prosody auto`)**, **`--speed <0.5–2.0>`** giữ cao độ giọng, và **🧪 cảm xúc do model tự sinh + `--emotion-ref`** *(Đang thử nghiệm / Experimental)* — 🎧 [Emotion Studio 36 mẫu](https://vuisme.github.io/VieNeu-TTS-Rust/emotions/) · [bảng Markdown](docs/emotions/README.md) · [CHANGELOG](CHANGELOG.md).
 
 > [!TIP]
-> **Ứng dụng Desktop (`VieNeu TTS Rust` — bản thử nghiệm `v0.2.9-beta.2`):** Giao diện đồ hoạ tách biệt hoàn toàn khỏi CLI (`vieneu`), mặc định chạy **CPU + tự dọn RAM/GPU sau 20 giây nghỉ**, khuyến nghị **Bản Chuẩn (`v3-Turbo Base`)** trên cả máy phổ thông. Xem **[Hướng dẫn cài đặt & cấp quyền macOS](docs/DESKTOP-INSTALL.md)** hoặc tải bản mới nhất trong mục [Releases](https://github.com/vuisme/VieNeu-TTS-Rust/releases).
+> **Ứng dụng Desktop (`VieNeu TTS Rust` — `v0.2.9`):** Giao diện đồ hoạ tách biệt hoàn toàn khỏi CLI (`vieneu`), mặc định chạy **CPU + tự dọn RAM/GPU sau 20 giây nghỉ**, khuyến nghị **Bản Chuẩn (`v3-Turbo Base`)** trên cả máy phổ thông. Xem **[Hướng dẫn cài đặt & cấp quyền macOS](docs/DESKTOP-INSTALL.md)** hoặc tải bản mới nhất trong mục [Releases](https://github.com/vuisme/VieNeu-TTS-Rust/releases).
 
 **Mục lục:** [Bắt đầu nhanh](#1-bắt-đầu-nhanh) · [Hiệu năng](#2-hiệu-năng) · [Chọn model](#3-chọn-model) · [Dùng CLI](#4-dùng-cli) · [HTTP API](#5-http-api-chuẩn-openai) · [Giọng đọc, Ngữ cảnh & Cảm xúc](#6-giọng-đọc-ngữ-cảnh--cảm-xúc) · [Nhân bản giọng](#7-nhân-bản-giọng) · [Cấu hình & tinh chỉnh](#8-cấu-hình--tinh-chỉnh) · [Docker](#9-docker) · [Cập nhật & build](#10-cập-nhật--build-từ-mã-nguồn)
 
