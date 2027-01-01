@@ -1,0 +1,62 @@
+[package]
+name = "vieneu-desktop"
+version = "0.2.9-beta.1"
+edition = "2024"
+description = "VieNeu TTS Rust — standalone native desktop GUI application for Vietnamese Text-to-Speech, Voice Cloning, and Model Management"
+build = "build.rs"
+
+[[bin]]
+name = "vieneu-studio"
+path = "src/main.rs"
+
+[features]
+default = []
+cuda = ["vieneu-tts/cuda"]
+metal = ["vieneu-tts/metal"]
+accelerate = ["vieneu-tts/accelerate"]
+linux-webview = ["dep:tao", "dep:wry"]
+
+[dependencies]
+axum = { version = "0.8", features = ["multipart"] }
+base64 = "0.22"
+bytes = "1"
+crc32fast = "1"
+flate2 = "1"
+futures-util = "0.3"
+hex = "0.4"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls", "rustls-tls-native-roots", "gzip", "socks", "system-proxy"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "macros", "sync", "time"] }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+vieneu-tts = { path = "../vieneu-tts" }
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+vieneu-tts = { path = "../vieneu-tts", features = ["metal", "accelerate"] }
+
+[target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
+vieneu-tts = { path = "../vieneu-tts", features = ["accelerate"] }
+
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+tao = "0.38"
+wry = "0.58"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tao = { version = "0.38", optional = true }
+wry = { version = "0.58", optional = true }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

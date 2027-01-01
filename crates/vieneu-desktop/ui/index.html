@@ -1,0 +1,907 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VieNeu TTS Rust</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/ui/styles.css" />
+</head>
+<body>
+  <header class="studio-header">
+    <div class="brand-group">
+      <div class="brand-mark" data-icon="waveform" data-icon-class="icon-lg"></div>
+      <div class="brand-title-wrap">
+        <div class="brand-title-row">
+          <h1 class="brand-title">VieNeu TTS Rust</h1>
+          <button type="button" class="version-pill" id="versionUpdateBtn" title="Kiểm tra cập nhật">
+            <span class="version-pill-dot"></span>
+            <span id="versionPillText">v0.2.9-beta.1</span>
+          </button>
+        </div>
+        <div class="brand-sub" id="brandSub">Đọc tiếng Việt tự nhiên</div>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" class="engine-pill" id="engineStatusBtn" title="Cài đặt & bộ nhớ">
+        <span class="status-dot" id="headerStatusDot"></span>
+        <span class="engine-pill-text" id="headerStatusText">Đang mở…</span>
+      </button>
+      <button type="button" class="btn btn-ghost btn-icon" id="settingsBtn" title="Cài đặt">
+        <span data-icon="settings"></span>
+      </button>
+      <button type="button" class="btn btn-ghost btn-icon" id="themeToggleBtn" title="Đổi giao diện Sáng / Tối">
+        <span id="themeIconWrap" data-icon="sun"></span>
+      </button>
+    </div>
+  </header>
+
+  <main class="studio-shell">
+    <nav class="nav-tabs-wrap" aria-label="Điều hướng chính">
+      <div class="nav-tabs" id="navTabs" role="tablist">
+        <div class="tab-indicator" id="tabIndicator"></div>
+        <button type="button" class="nav-tab active" role="tab" id="tabBtnStudio" data-tab="studio" aria-selected="true">
+          <span data-icon="sparkle"></span>
+          <span>Đọc văn bản</span>
+        </button>
+        <button type="button" class="nav-tab" role="tab" id="tabBtnVoices" data-tab="voices" aria-selected="false">
+          <span data-icon="voices"></span>
+          <span>Kho giọng</span>
+          <span class="tab-count" id="tabVoiceCount">0</span>
+        </button>
+        <button type="button" class="nav-tab" role="tab" id="tabBtnClone" data-tab="clone" aria-selected="false">
+          <span data-icon="clone"></span>
+          <span>Nhân bản giọng</span>
+        </button>
+        <button type="button" class="nav-tab" role="tab" id="tabBtnModels" data-tab="models" aria-selected="false">
+          <span data-icon="layers"></span>
+          <span>Bộ giọng AI</span>
+          <span class="tab-count" id="tabModelCount">0</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- ================================================================ -->
+    <!-- Tab 1: Đọc văn bản                                               -->
+    <!-- ================================================================ -->
+    <section class="view-panel active" id="panel-studio" role="tabpanel" aria-labelledby="tabBtnStudio">
+      <div class="banner" id="studioOnboardingBanner" style="display:none;">
+        <div class="banner-left">
+          <div class="banner-icon" data-icon="download" data-icon-class="icon-lg"></div>
+          <div style="flex:1; min-width:200px;">
+            <p class="banner-title" id="onboardingTitle">Tải bộ giọng để bắt đầu đọc</p>
+            <p class="banner-desc" id="onboardingDesc">Khuyên dùng Bản Chuẩn 48 kHz (~520 MB) — giọng tự nhiên, tự dọn RAM sau khi đọc.</p>
+            <div id="onboardingProgressWrap" style="display:none; margin-top:8px;">
+              <div class="progress-bar"><div class="progress-fill" id="onboardingProgressFill"></div></div>
+              <div class="brand-sub" id="onboardingProgressText" style="margin-top:4px;">0%</div>
+            </div>
+          </div>
+        </div>
+        <div class="banner-actions">
+          <button type="button" class="btn btn-primary" id="quickDownloadRecBtn">
+            <span data-icon="download" data-icon-class="icon-sm"></span>
+            <span id="quickDownloadRecLabel">Tải Bản Chuẩn (~520 MB)</span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="onboardingOpenModelsBtn">
+            <span>Xem các bản khác</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="studio-grid">
+        <div>
+          <div class="surface surface-pad">
+            <div class="section-header" style="margin-bottom:12px;">
+              <h2 class="section-title"><span data-icon="fileText"></span> Văn bản cần đọc</h2>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <label class="btn btn-secondary btn-sm" for="importTextFile" style="cursor:pointer;">
+                  <span data-icon="upload" data-icon-class="icon-sm"></span>
+                  <span>Mở file .txt</span>
+                </label>
+                <input type="file" id="importTextFile" accept=".txt,.md,text/plain" style="display:none;" />
+                <button type="button" class="btn btn-ghost btn-sm" id="clearTextBtn">
+                  <span data-icon="trash" data-icon-class="icon-sm"></span>
+                  <span>Xoá</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="template-strip" id="promptTemplates"></div>
+
+            <textarea
+              id="ttsTextInput"
+              class="textarea composer-textarea"
+              placeholder="Gõ hoặc dán đoạn văn bản bạn muốn nghe… (Ctrl + Enter để đọc ngay)"
+            >Xin chào! Chúc bạn một ngày làm việc thật nhẹ nhàng và hiệu quả. Bạn có thể nhập bất kỳ đoạn văn bản nào vào đây để lắng nghe giọng đọc tự nhiên.</textarea>
+
+            <div class="composer-footer">
+              <div class="composer-meta">
+                <span id="charCounter">0 ký tự</span>
+                <span id="estDuration">~0 giây</span>
+                <span class="badge badge-subtle-sr" id="studioSrBadge" style="display:none;">48 kHz</span>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary" id="inspectG2pBtn">
+                  <span data-icon="eye" data-icon-class="icon-sm"></span>
+                  <span>Xem ngắt câu</span>
+                </button>
+                <button type="button" class="btn btn-primary btn-lg" id="synthesizeBtn">
+                  <span id="synthBtnIcon" data-icon="play" data-icon-class="icon-sm"></span>
+                  <span id="synthBtnLabel">Đọc ngay</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="secondary-stack">
+            <div class="surface surface-pad" id="g2pPanel" style="display:none;">
+              <div class="section-header" style="margin-bottom:10px;">
+                <div>
+                  <h2 class="section-title"><span data-icon="eye"></span> Cách ngắt câu &amp; ngữ điệu</h2>
+                  <p class="section-desc" id="g2pMetaDesc">Xem trước cách ứng dụng chia nhỏ từng câu.</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-icon-sm" id="closeG2pBtn" title="Đóng">
+                  <span data-icon="close" data-icon-class="icon-sm"></span>
+                </button>
+              </div>
+              <div id="g2pChunksContainer"></div>
+            </div>
+
+            <div class="surface surface-pad">
+              <div class="section-header" style="margin-bottom:10px;">
+                <h2 class="section-title"><span data-icon="history"></span> Bản thu gần đây</h2>
+                <button type="button" class="btn btn-ghost btn-sm" id="clearHistoryBtn" style="display:none;">Xoá hết</button>
+              </div>
+              <div class="history-list" id="historyList">
+                <div class="empty-state">Chưa có bản thu nào.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="surface surface-pad">
+          <div class="section-header" style="margin-bottom:12px;">
+            <h2 class="section-title"><span data-icon="sliders"></span> Giọng &amp; cảm xúc</h2>
+          </div>
+
+          <div class="selected-voice-bar">
+            <div class="selected-voice-info">
+              <div class="voice-avatar" id="selectedVoiceAvatar">HĐ</div>
+              <div style="min-width:0;">
+                <div class="selected-voice-name" id="selectedVoiceName">Hải Đăng</div>
+                <div class="selected-voice-sub" id="selectedVoiceSub">Nam · Miền Bắc</div>
+              </div>
+            </div>
+            <div style="display:flex; gap:6px; flex-shrink:0;">
+              <button type="button" class="btn btn-secondary btn-icon-sm" id="previewSelectedVoiceBtn" title="Nghe thử giọng này">
+                <span data-icon="volume" data-icon-class="icon-sm"></span>
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="openVoicesTabBtn">Đổi</button>
+            </div>
+          </div>
+
+          <div class="field" style="margin-bottom:12px;">
+            <label class="field-label" for="studioVoiceSelect">Đổi nhanh giọng</label>
+            <select id="studioVoiceSelect" class="select"></select>
+          </div>
+
+          <div class="controls-row-2" style="margin-bottom:12px;">
+            <div class="field">
+              <label class="field-label" for="prosodySelect">Ngữ điệu</label>
+              <select id="prosodySelect" class="select">
+                <option value="auto" selected>Tự động</option>
+                <option value="expressive">Truyền cảm</option>
+                <option value="off">Đều giọng</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="styleSelect">Phong cách</label>
+              <select id="styleSelect" class="select">
+                <option value="auto" selected>Tự động</option>
+                <option value="tu_nhien">Tự nhiên</option>
+                <option value="tin_tuc">Tin tức</option>
+                <option value="doc_truyen">Kể chuyện</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field" style="margin-bottom:12px;">
+            <div class="field-label">
+              <span>Cảm xúc</span>
+              <span class="field-val" id="emotionActiveLabel">Bình thường</span>
+            </div>
+            <div class="chip-grid" id="emotionChips"></div>
+          </div>
+
+          <div class="field" style="margin-bottom:12px;">
+            <div class="field-label">
+              <label for="emotionStrengthSlider">Độ biểu cảm</label>
+              <span class="field-val" id="emotionStrengthVal">1.0</span>
+            </div>
+            <input type="range" id="emotionStrengthSlider" class="slider" min="0" max="2" step="0.1" value="1.0" />
+          </div>
+
+          <div class="control-divider"></div>
+
+          <div class="field" style="margin-bottom:12px;">
+            <div class="field-label">
+              <label for="speedSlider">Tốc độ đọc</label>
+              <span class="field-val" id="speedVal">1.00×</span>
+            </div>
+            <input type="range" id="speedSlider" class="slider" min="0.5" max="2.0" step="0.05" value="1.0" />
+          </div>
+
+          <div class="field" style="margin-bottom:8px;">
+            <label class="field-label" for="formatSelect">Định dạng lưu file</label>
+            <select id="formatSelect" class="select">
+              <option value="wav" selected>WAV (Rõ nhất)</option>
+              <option value="mp3">MP3 (Nhỏ gọn)</option>
+              <option value="flac">FLAC (Chất lượng gốc)</option>
+              <option value="opus">OGG / Opus</option>
+              <option value="aac">M4A / AAC</option>
+            </select>
+          </div>
+
+          <div class="control-divider"></div>
+
+          <button type="button" class="accordion-trigger" id="advToggleBtn" aria-expanded="false">
+            <span>Tuỳ chỉnh sâu</span>
+            <span class="chevron" data-icon="chevronDown" data-icon-class="icon-sm"></span>
+          </button>
+          <div class="accordion-body" id="advBody">
+            <div class="controls-row-2" style="margin-bottom:10px;">
+              <div class="field">
+                <div class="field-label"><label for="tempSlider">Độ tự nhiên</label><span class="field-val" id="tempVal">0.80</span></div>
+                <input type="range" id="tempSlider" class="slider" min="0" max="1.5" step="0.05" value="0.8" />
+              </div>
+              <div class="field">
+                <div class="field-label"><label for="topPSlider">Độ ổn định</label><span class="field-val" id="topPVal">0.95</span></div>
+                <input type="range" id="topPSlider" class="slider" min="0.1" max="1.0" step="0.05" value="0.95" />
+              </div>
+            </div>
+            <div class="controls-row-2" style="margin-bottom:10px;">
+              <div class="field">
+                <label class="field-label" for="topKInput">Độ chọn lọc</label>
+                <input type="number" id="topKInput" class="input" min="0" max="100" value="25" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="repPenaltyInput">Tránh lặp từ</label>
+                <input type="number" id="repPenaltyInput" class="input" min="1" max="2" step="0.05" value="1.2" />
+              </div>
+            </div>
+            <div class="controls-row-2" style="margin-bottom:10px;">
+              <div class="field">
+                <label class="field-label" for="maxCharsInput">Độ dài mỗi câu</label>
+                <input type="number" id="maxCharsInput" class="input" min="60" max="400" value="180" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="cloneCandInput">Độ trau chuốt giọng</label>
+                <input type="number" id="cloneCandInput" class="input" min="1" max="4" value="4" />
+              </div>
+            </div>
+            <div class="field" style="margin-bottom:10px;">
+              <label class="field-label" for="seedInput">Mã ngẫu nhiên (tuỳ chọn)</label>
+              <input type="number" id="seedInput" class="input" placeholder="Để trống nếu muốn tự nhiên" min="0" />
+            </div>
+            <div id="nanoParamsBox" style="display:none; padding-top:8px; border-top:1px solid var(--line-subtle);">
+              <div class="field-label" style="margin-bottom:8px;"><span>Cài đặt Bản Siêu nhẹ</span></div>
+              <div class="controls-row-3">
+                <div class="field">
+                  <label class="field-label" for="nanoStepsInput">Độ chi tiết</label>
+                  <input type="number" id="nanoStepsInput" class="input" min="1" max="64" value="16" />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="nanoCfgInput">Bám chữ</label>
+                  <input type="number" id="nanoCfgInput" class="input" min="0" max="10" step="0.1" value="1.5" />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="nanoSwayInput">Độ mượt</label>
+                  <input type="number" id="nanoSwayInput" class="input" min="-2" max="2" step="0.1" value="-1.0" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- Tab 2: Kho giọng                                                 -->
+    <!-- ================================================================ -->
+    <section class="view-panel" id="panel-voices" role="tabpanel" aria-labelledby="tabBtnVoices">
+      <div class="surface surface-pad" style="margin-bottom:18px;">
+        <div class="section-header" style="margin-bottom:12px;">
+          <h2 class="section-title"><span data-icon="clone"></span> Giọng của bạn</h2>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <label class="btn btn-secondary btn-sm" for="importVoiceJsonInput" style="cursor:pointer;">
+              <span data-icon="importFile" data-icon-class="icon-sm"></span>
+              <span>Nhập file</span>
+            </label>
+            <input type="file" id="importVoiceJsonInput" accept=".json,application/json" style="display:none;" />
+            <button type="button" class="btn btn-primary btn-sm" id="gotoCloneBtn">
+              <span data-icon="plus" data-icon-class="icon-sm"></span>
+              <span>Tạo giọng mới</span>
+            </button>
+          </div>
+        </div>
+        <div class="voice-grid" id="customVoiceGrid"></div>
+      </div>
+
+      <div class="surface surface-pad">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title"><span data-icon="voices"></span> Giọng có sẵn</h2>
+            <p class="section-desc" id="presetCatalogSubtitle">33 giọng ba miền Bắc · Trung · Nam</p>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex:1; max-width:380px; min-width:220px;">
+            <input type="text" id="previewSampleInput" class="input" value="Xin chào, mình rất vui được trò chuyện cùng bạn hôm nay!" placeholder="Câu nghe thử…" />
+          </div>
+        </div>
+
+        <div class="toolbar-row">
+          <div class="search-box">
+            <span data-icon="search" data-icon-class="icon-sm"></span>
+            <input type="text" id="voiceSearchInput" class="input" placeholder="Tìm tên giọng, vùng miền…" />
+          </div>
+          <div class="chip-grid" id="voiceFilterChips">
+            <button type="button" class="chip active" data-filter-type="region" data-filter-val="all">Tất cả</button>
+            <button type="button" class="chip" data-filter-type="region" data-filter-val="Bắc">Miền Bắc</button>
+            <button type="button" class="chip" data-filter-type="region" data-filter-val="Trung">Miền Trung</button>
+            <button type="button" class="chip" data-filter-type="region" data-filter-val="Nam">Miền Nam</button>
+            <button type="button" class="chip" data-filter-type="gender" data-filter-val="male">Nam</button>
+            <button type="button" class="chip" data-filter-type="gender" data-filter-val="female">Nữ</button>
+            <button type="button" class="chip" data-filter-type="style" data-filter-val="tu_nhien">Tự nhiên</button>
+            <button type="button" class="chip" data-filter-type="style" data-filter-val="tin_tuc">Tin tức</button>
+            <button type="button" class="chip" data-filter-type="style" data-filter-val="doc_truyen">Kể chuyện</button>
+            <button type="button" class="chip" data-filter-type="featured" data-filter-val="true">★ Nổi bật</button>
+          </div>
+        </div>
+
+        <div class="voice-grid" id="presetVoiceGrid"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- Tab 3: Nhân bản giọng                                            -->
+    <!-- ================================================================ -->
+    <section class="view-panel" id="panel-clone" role="tabpanel" aria-labelledby="tabBtnClone">
+      <div class="banner" id="cloneMissingBanner" style="display:none;">
+        <div class="banner-left">
+          <div class="banner-icon" data-icon="alert" data-icon-class="icon-lg"></div>
+          <div>
+            <p class="banner-title">Cần tải Công cụ Nhân bản giọng (~95 MB)</p>
+            <p class="banner-desc">Chỉ cần tải một lần để lọc ồn nền và học màu giọng.</p>
+          </div>
+        </div>
+        <div class="banner-actions">
+          <button type="button" class="btn btn-primary" id="downloadCloneAssetsBtn">
+            <span data-icon="download" data-icon-class="icon-sm"></span>
+            <span>Tải ngay</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="clone-grid">
+        <div class="surface surface-pad">
+          <div class="section-header" style="margin-bottom:12px;">
+            <div>
+              <h2 class="section-title"><span data-icon="mic"></span> 1. Thu âm hoặc chọn mẫu</h2>
+              <p class="section-desc">Chỉ cần 4–8 giây giọng nói rõ, nơi yên tĩnh.</p>
+            </div>
+          </div>
+
+          <div class="mic-studio-card" id="micStudioCard">
+            <div class="mic-studio-head">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span data-icon="mic" style="color:var(--accent);"></span>
+                <strong style="font-size:13.5px;">Thu âm bằng Micro</strong>
+              </div>
+              <span class="badge badge-accent badge-mono" id="recordTimer">00:00.0</span>
+            </div>
+            <div class="mic-prompt-box">
+              <strong>Đọc thử:</strong>
+              “Xin chào, hôm nay trời thật dễ chịu. Rất vui được đồng hành cùng bạn trong câu chuyện nhỏ này.”
+            </div>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" id="recordMicBtn">
+                <span id="recordBtnIcon" data-icon="mic" data-icon-class="icon-sm"></span>
+                <span id="recordBtnLabel">Bắt đầu thu</span>
+              </button>
+              <canvas class="meter-canvas" id="micMeterCanvas" width="320" height="36" aria-label="Mức âm thanh micro"></canvas>
+            </div>
+          </div>
+
+          <div class="or-divider">hoặc</div>
+
+          <div class="dropzone" id="cloneDropzone">
+            <div class="dropzone-icon" data-icon="upload" data-icon-class="icon-lg"></div>
+            <div style="font-weight:650; margin-bottom:2px;" id="cloneDropTitle">Chọn file âm thanh có sẵn</div>
+            <div class="section-desc">WAV, MP3, M4A, FLAC, OGG, WebM</div>
+            <input type="file" id="cloneFileInput" accept="audio/*" style="display:none;" />
+          </div>
+
+          <div class="trimmer-card" id="cloneTrimWrap" style="display:none;">
+            <div class="trimmer-header">
+              <div class="trimmer-title">
+                <span data-icon="scissors" data-icon-class="icon-sm"></span>
+                <span id="cloneRefFileName">mau_giong.wav</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span class="badge badge-jade" id="trimQualityBadge">Độ dài đẹp</span>
+                <button type="button" class="btn btn-ghost btn-sm" id="clearCloneRefBtn">Bỏ file</button>
+              </div>
+            </div>
+
+            <div class="trimmer-canvas-wrap">
+              <canvas id="cloneTrimCanvas" width="760" height="116" aria-label="Kéo thả cắt đoạn âm thanh"></canvas>
+            </div>
+            <div class="trimmer-hint">Kéo hai thanh cam để lấy đoạn 4–8 giây rõ nhất. Khung xanh là đoạn gợi ý sẵn.</div>
+
+            <div class="trimmer-controls">
+              <div class="trimmer-actions">
+                <button type="button" class="btn btn-primary btn-sm" id="trimPlayBtn">
+                  <span id="trimPlayIcon" data-icon="play" data-icon-class="icon-sm"></span>
+                  <span id="trimPlayLabel">Nghe đoạn cắt</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="trimAutoSuggestBtn">
+                  <span data-icon="wand" data-icon-class="icon-sm"></span>
+                  <span>Tự chọn đoạn rõ</span>
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="trimSelectAllBtn">Lấy toàn bộ</button>
+              </div>
+              <div class="trimmer-range-readout">
+                <span id="trimRangeText">0.0s → 0.0s</span>
+                <span class="badge badge-mono" id="trimDurationText">0.0s</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="control-divider"></div>
+
+          <label class="toggle-row" for="cloneDenoiseToggle" style="margin-bottom:10px;">
+            <span class="toggle-text">
+              <strong>Lọc tiếng ồn nền</strong>
+              <span>Giúp bản thu sạch hơn nếu có quạt gió hoặc tạp âm</span>
+            </span>
+            <span class="switch">
+              <input type="checkbox" id="cloneDenoiseToggle" checked />
+              <span class="switch-track"></span>
+            </span>
+          </label>
+
+          <label class="toggle-row" for="cloneRefCodesToggle">
+            <span class="toggle-text">
+              <strong>Giữ nhịp nói gốc</strong>
+              <span>Giúp cách nhấn nhá tự nhiên và giống người nói hơn</span>
+            </span>
+            <span class="switch">
+              <input type="checkbox" id="cloneRefCodesToggle" checked />
+              <span class="switch-track"></span>
+            </span>
+          </label>
+
+          <details class="subtle-details">
+            <summary>Tuỳ chỉnh thêm</summary>
+            <div class="field" style="margin-top:10px;">
+              <div class="field-label">
+                <label for="cloneCandidatesSlider">Độ kỹ khi lọc giọng</label>
+                <span class="field-val" id="cloneCandidatesVal">4</span>
+              </div>
+              <input type="range" id="cloneCandidatesSlider" class="slider" min="1" max="4" step="1" value="4" />
+            </div>
+          </details>
+        </div>
+
+        <div class="surface surface-pad">
+          <div class="section-header" style="margin-bottom:12px;">
+            <h2 class="section-title"><span data-icon="shield"></span> 2. Nghe thử &amp; lưu giọng</h2>
+          </div>
+
+          <div class="field" style="margin-bottom:12px;">
+            <label class="field-label" for="cloneTestText">Câu nghe thử</label>
+            <textarea id="cloneTestText" class="textarea" style="min-height:95px;">Xin chào, đây là giọng nói vừa được tạo thử từ bản ghi âm của bạn.</textarea>
+          </div>
+
+          <button type="button" class="btn btn-secondary" style="width:100%; margin-bottom:14px;" id="cloneTestBtn">
+            <span id="cloneTestIcon" data-icon="play" data-icon-class="icon-sm"></span>
+            <span id="cloneTestLabel">Nghe thử giọng vừa tạo</span>
+          </button>
+
+          <div class="secs-result" id="secsResultBox" style="display:none;">
+            <div>
+              <div style="font-size:12.5px; font-weight:650;">Độ giống giọng gốc</div>
+              <div style="font-size:11.5px; opacity:0.85;">Đang phát ở thanh nghe bên dưới</div>
+            </div>
+            <div class="secs-score" id="secsScoreVal">—</div>
+          </div>
+
+          <div class="control-divider"></div>
+
+          <div class="field" style="margin-bottom:12px;">
+            <label class="field-label" for="cloneNameInput">Tên giọng mới</label>
+            <input type="text" id="cloneNameInput" class="input" placeholder="Ví dụ: Minh Anh" />
+          </div>
+
+          <details class="subtle-details" style="margin-bottom:14px;">
+            <summary>Đặt mã giọng riêng (không bắt buộc)</summary>
+            <div class="field" style="margin-top:8px;">
+              <input type="text" id="cloneIdInput" class="input" placeholder="Tự tạo theo tên nếu để trống" />
+            </div>
+          </details>
+
+          <button type="button" class="btn btn-primary btn-lg" style="width:100%;" id="cloneSaveBtn">
+            <span id="cloneSaveIcon" data-icon="check" data-icon-class="icon-sm"></span>
+            <span id="cloneSaveLabel">Lưu giọng này</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- Tab 4: Bộ giọng AI                                               -->
+    <!-- ================================================================ -->
+    <section class="view-panel" id="panel-models" role="tabpanel" aria-labelledby="tabBtnModels">
+      <div class="storage-summary">
+        <div class="storage-summary-main">
+          <div class="storage-summary-icon" data-icon="hardDrive"></div>
+          <div>
+            <div class="storage-summary-val" id="storageTotalVal">0 MB</div>
+            <div class="storage-summary-sub" id="storageTotalSub">Dung lượng đã tải về máy</div>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="badge badge-accent" id="hwRecBadge">Khuyên dùng: Bản Chuẩn</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="refreshModelsBtn">
+            <span data-icon="refresh" data-icon-class="icon-sm"></span>
+            <span>Làm mới</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="hardware-strip" id="hardwareRecStrip">
+        <div style="flex:1; min-width:220px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span data-icon="cpu" style="color:var(--accent);"></span>
+            <strong id="hwTierLabel">Gợi ý cho máy bạn</strong>
+          </div>
+          <div class="section-desc" id="hwRecReason" style="margin-top:3px; color:var(--text-secondary);">Khuyên dùng Bản Chuẩn 48 kHz (~0.7 GB RAM, tự dọn bộ nhớ sau khi đọc).</div>
+          <div class="hardware-specs" id="hwSpecsBadges"></div>
+        </div>
+      </div>
+
+      <div class="download-console" id="downloadConsole" style="display:none;">
+        <div class="section-header" style="margin-bottom:10px;">
+          <div>
+            <h2 class="section-title">
+              <span id="dlConsoleIcon" data-icon="download"></span>
+              <span id="dlConsoleTitle">Đang tải…</span>
+            </h2>
+            <p class="section-desc" id="dlConsoleMessage">Đang kết nối…</p>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="badge badge-accent badge-mono" id="dlPercentBadge">0%</span>
+            <span class="badge badge-mono" id="dlSpeedBadge">—</span>
+            <span class="badge badge-mono" id="dlFileBadge">0/0</span>
+          </div>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="dlProgressFill"></div></div>
+        <div class="dl-log-box" id="dlLogBox"></div>
+      </div>
+
+      <div class="model-grid" id="modelCatalogGrid"></div>
+
+      <div class="surface surface-pad">
+        <button type="button" class="accordion-trigger" id="externalHubToggleBtn" aria-expanded="false" style="padding:0;">
+          <span style="display:flex; align-items:center; gap:8px; font-size:14.5px; color:var(--text-primary); font-weight:650;">
+            <span data-icon="globe" style="color:var(--accent);"></span>
+            <span>Thêm bộ giọng ngoài (HuggingFace hoặc file .gguf)</span>
+          </span>
+          <span class="chevron" data-icon="chevronDown" data-icon-class="icon-sm"></span>
+        </button>
+        <div class="accordion-body" id="externalHubBody">
+          <p class="section-desc" style="margin-bottom:14px;">Dành cho người dùng nâng cao muốn tải giọng tuỳ chỉnh từ HuggingFace hoặc mở file <code>.gguf</code> có sẵn.</p>
+          <div class="external-hub-grid">
+            <div class="hub-subcard">
+              <h3 class="hub-subcard-title"><span data-icon="download" data-icon-class="icon-sm"></span> Tải từ HuggingFace</h3>
+              <div class="controls-row-2" style="margin-bottom:10px;">
+                <div class="field">
+                  <label class="field-label" for="customRepoInput">Tên repo hoặc đường dẫn</label>
+                  <input type="text" id="customRepoInput" class="input" placeholder="owner/repo hoặc https://huggingface.co/…" />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="customRevInput">Nhánh</label>
+                  <input type="text" id="customRevInput" class="input" value="main" />
+                </div>
+              </div>
+              <div class="controls-row-2" style="align-items:end;">
+                <div class="field">
+                  <label class="field-label" for="hfTokenInput">Mã truy cập (nếu kho riêng tư)</label>
+                  <input type="password" id="hfTokenInput" class="input" placeholder="hf_…" autocomplete="off" />
+                </div>
+                <button type="button" class="btn btn-primary" id="downloadCustomRepoBtn">
+                  <span data-icon="download" data-icon-class="icon-sm"></span>
+                  <span>Tải về</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="hub-subcard">
+              <h3 class="hub-subcard-title"><span data-icon="folder" data-icon-class="icon-sm"></span> Chọn file trên máy</h3>
+              <div class="field" style="margin-bottom:10px;">
+                <label class="field-label" for="localModelPathInput">Đường dẫn thư mục hoặc file .gguf</label>
+                <input type="text" id="localModelPathInput" class="input" placeholder="Dán đường dẫn trên máy tính…" />
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary" id="importLocalPathBtn">
+                  <span data-icon="importFile" data-icon-class="icon-sm"></span>
+                  <span>Thêm từ đường dẫn</span>
+                </button>
+                <label class="btn btn-primary" for="importLocalGgufFile" style="cursor:pointer;">
+                  <span data-icon="upload" data-icon-class="icon-sm"></span>
+                  <span>Chọn file .gguf</span>
+                </label>
+                <input type="file" id="importLocalGgufFile" accept=".gguf" style="display:none;" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Persistent Bottom Audio Waveform Player Dock -->
+  <footer class="player-dock" id="playerDock" aria-label="Trình phát âm thanh">
+    <button type="button" class="dock-play-btn" id="dockPlayBtn" disabled title="Phát / Tạm dừng">
+      <span id="dockPlayIcon" data-icon="play"></span>
+    </button>
+    <div class="dock-track-meta">
+      <div class="dock-track-title" id="dockTrackTitle">Chưa có bản thu</div>
+      <div class="dock-track-sub" id="dockTrackSub">Bấm Đọc ngay hoặc Nghe thử</div>
+    </div>
+    <div class="dock-wave-wrap">
+      <span class="dock-time" id="dockCurrentTime">0:00</span>
+      <canvas id="dockWaveform" width="640" height="42" aria-label="Dạng sóng âm thanh"></canvas>
+      <span class="dock-time" id="dockTotalTime">0:00</span>
+    </div>
+    <div class="dock-metrics" id="dockMetrics"></div>
+    <div class="dock-right">
+      <select id="dockRateSelect" class="select" style="width:76px; padding:5px 8px; font-size:12px;" title="Tốc độ nghe">
+        <option value="0.75">0.75×</option>
+        <option value="1" selected>1.0×</option>
+        <option value="1.25">1.25×</option>
+        <option value="1.5">1.5×</option>
+      </select>
+      <button type="button" class="btn btn-secondary btn-icon" id="dockDownloadBtn" disabled title="Lưu file âm thanh">
+        <span data-icon="download"></span>
+      </button>
+    </div>
+    <audio id="globalAudio" preload="auto"></audio>
+  </footer>
+
+  <!-- Compact Desktop Settings Modal -->
+  <div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-box modal-box-sm">
+      <div class="modal-header">
+        <h3 class="modal-title" id="settingsModalTitle">Cài đặt</h3>
+        <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="settingsModal">
+          <span data-icon="close" data-icon-class="icon-sm"></span>
+        </button>
+      </div>
+      <div class="settings-group">
+        <label class="toggle-row" for="settingAutoRelease">
+          <span class="toggle-text">
+            <strong>Tự dọn bộ nhớ (RAM &amp; GPU)</strong>
+            <span>Tự giải phóng sau 20 giây nghỉ</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="settingAutoRelease" checked />
+            <span class="switch-track"></span>
+          </span>
+        </label>
+
+        <label class="toggle-row" for="settingUseGpu">
+          <span class="toggle-text">
+            <strong>Dùng card rời (GPU)</strong>
+            <span id="settingGpuHint">Mặc định tắt để chạy ổn định trên mọi máy</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="settingUseGpu" />
+            <span class="switch-track"></span>
+          </span>
+        </label>
+
+        <div class="field" style="margin-top:4px;">
+          <div class="field-label">
+            <span>Thư mục lưu file</span>
+          </div>
+          <div class="settings-path-row">
+            <span class="settings-path-text" id="settingsDownloadsPath">Downloads/VieNeu-TTS-Rust</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="openDownloadsBtn">
+              <span data-icon="folder" data-icon-class="icon-sm"></span>
+              <span>Mở</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="field" style="margin-top:4px;">
+          <div class="field-label">
+            <span>Phiên bản</span>
+            <span class="field-val" id="settingsVersionText">v0.2.9-beta.1</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="settingsCheckUpdateBtn" style="width:100%;">
+            <span data-icon="arrowUpCircle" data-icon-class="icon-sm"></span>
+            <span>Kiểm tra cập nhật</span>
+          </button>
+        </div>
+
+        <div class="control-divider" style="margin:6px 0;"></div>
+
+        <button type="button" class="accordion-trigger" id="macGuideToggleBtn" aria-expanded="false" style="padding:0;">
+          <span>Hướng dẫn cài đặt &amp; quyền Micro (macOS)</span>
+          <span class="chevron" data-icon="chevronDown" data-icon-class="icon-sm"></span>
+        </button>
+        <div class="accordion-body" id="macGuideBody">
+          <div class="mac-guide-card">
+            <p><strong>1. Lần mở đầu tiên trên macOS:</strong> Kéo app vào <code>Applications</code> → nếu báo không xác minh được, vào <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.</p>
+            <p><strong>2. Nếu báo lỗi &ldquo;is damaged&rdquo;:</strong> Mở Terminal và chạy:</p>
+            <code class="mac-cmd">xattr -cr &quot;/Applications/VieNeu TTS Rust.app&quot;</code>
+            <p style="margin-top:8px;"><strong>3. Quyền Micro:</strong> Bật <strong>VieNeu TTS Rust</strong> trong <strong>System Settings → Privacy &amp; Security → Microphone</strong> (hoặc chạy <code>tccutil reset Microphone com.vieneu.tts-rust</code>).</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer" style="justify-content:space-between;">
+        <button type="button" class="btn btn-secondary btn-sm" id="releaseMemoryNowBtn">
+          <span data-icon="power" data-icon-class="icon-sm"></span>
+          <span>Dọn bộ nhớ ngay</span>
+        </button>
+        <button type="button" class="btn btn-primary" data-close-modal="settingsModal">Xong</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Auto-Update & Changelog Modal -->
+  <div class="modal-backdrop" id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+    <div class="modal-box modal-box-lg">
+      <div class="modal-header">
+        <h3 class="modal-title" id="updateModalTitle" style="display:flex; align-items:center; gap:8px;">
+          <span data-icon="arrowUpCircle" style="color:var(--accent);"></span>
+          <span>Cập nhật ứng dụng</span>
+        </h3>
+        <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="updateModal">
+          <span data-icon="close" data-icon-class="icon-sm"></span>
+        </button>
+      </div>
+
+      <div class="update-version-compare">
+        <div class="update-ver-block">
+          <span class="update-ver-label">Đang dùng</span>
+          <span class="update-ver-val" id="updCurrentVer">v0.2.9-beta.1</span>
+        </div>
+        <span data-icon="chevronRight" style="color:var(--text-muted);"></span>
+        <div class="update-ver-block">
+          <span class="update-ver-label">Bản mới nhất</span>
+          <span class="update-ver-val" id="updLatestVer" style="color:var(--accent);">—</span>
+        </div>
+        <div style="margin-left:auto; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <span class="badge" id="updStatusBadge">Chưa kiểm tra</span>
+          <span class="badge badge-mono" id="updAssetBadge" style="display:none;"></span>
+        </div>
+      </div>
+
+      <div class="release-tabs" id="updReleaseTabs"></div>
+      <div class="changelog-body" id="updChangelogBody">Bấm “Kiểm tra lại” để xem ghi chú cập nhật mới nhất.</div>
+
+      <div id="updProgressWrap" style="display:none; margin-top:12px;">
+        <div class="field-label" style="margin-bottom:4px;">
+          <span id="updProgressMsg">Đang tải…</span>
+          <span class="field-val" id="updProgressPct">0%</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="updProgressFill"></div></div>
+      </div>
+
+      <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap;">
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="updRecheckBtn">
+            <span data-icon="refresh" data-icon-class="icon-sm"></span>
+            <span>Kiểm tra lại</span>
+          </button>
+          <a class="btn btn-ghost btn-sm" id="updOpenGithubBtn" href="https://github.com/vuisme/VieNeu-TTS-Rust/releases" target="_blank" rel="noopener noreferrer">
+            <span data-icon="external" data-icon-class="icon-sm"></span>
+            <span>Xem trên GitHub</span>
+          </a>
+        </div>
+        <button type="button" class="btn btn-primary" id="updInstallBtn" disabled>
+          <span data-icon="download" data-icon-class="icon-sm"></span>
+          <span id="updInstallLabel">Cập nhật ngay</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gated HuggingFace Token Modal (Enhanced Model) -->
+  <div class="modal-backdrop" id="hfTokenModal" role="dialog" aria-modal="true" aria-labelledby="hfTokenModalTitle">
+    <div class="modal-box modal-box-sm">
+      <div class="modal-header">
+        <h3 class="modal-title" id="hfTokenModalTitle">Nhập mã truy cập HuggingFace</h3>
+        <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="hfTokenModal">
+          <span data-icon="close" data-icon-class="icon-sm"></span>
+        </button>
+      </div>
+      <p class="section-desc" style="font-size:13px; color:var(--text-secondary); margin-bottom:12px;">
+        <strong id="hfModalModelTitle">Bản Nâng cao · Enhanced</strong> cần chấp nhận điều khoản và dán mã truy cập (Read Token) để tải về.
+      </p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+        <a class="btn btn-secondary btn-sm" id="hfModalRepoLink" href="https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-turbo-enhanced" target="_blank" rel="noopener noreferrer">
+          <span data-icon="external" data-icon-class="icon-sm"></span>
+          <span>1. Mở trang đồng ý</span>
+        </a>
+        <a class="btn btn-ghost btn-sm" href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener noreferrer">
+          <span data-icon="key" data-icon-class="icon-sm"></span>
+          <span>2. Lấy mã</span>
+        </a>
+      </div>
+      <div class="field">
+        <label class="field-label" for="hfModalTokenInput">Mã truy cập (hf_…)</label>
+        <input type="password" id="hfModalTokenInput" class="input" placeholder="hf_xxxxxxxxxxxxxxxxx" autocomplete="off" />
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="hfTokenModal">Huỷ</button>
+        <button type="button" class="btn btn-primary" id="hfModalConfirmBtn">
+          <span data-icon="download" data-icon-class="icon-sm"></span>
+          <span>Tải ngay</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rename Custom Voice Modal -->
+  <div class="modal-backdrop" id="renameVoiceModal" role="dialog" aria-modal="true" aria-labelledby="renameModalTitle">
+    <div class="modal-box modal-box-sm">
+      <div class="modal-header">
+        <h3 class="modal-title" id="renameModalTitle">Đổi tên giọng</h3>
+        <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="renameVoiceModal">
+          <span data-icon="close" data-icon-class="icon-sm"></span>
+        </button>
+      </div>
+      <div class="field" style="margin-bottom:12px;">
+        <label class="field-label" for="renameVoiceName">Tên hiển thị</label>
+        <input type="text" id="renameVoiceName" class="input" />
+      </div>
+      <details class="subtle-details">
+        <summary>Mã giọng (không bắt buộc)</summary>
+        <div class="field" style="margin-top:8px;">
+          <input type="text" id="renameVoiceId" class="input" />
+        </div>
+      </details>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="renameVoiceModal">Huỷ</button>
+        <button type="button" class="btn btn-primary" id="saveRenameVoiceBtn">Lưu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+    <div class="modal-box modal-box-sm">
+      <div class="modal-header">
+        <h3 class="modal-title" id="confirmModalTitle">Xác nhận</h3>
+        <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="confirmModal">
+          <span data-icon="close" data-icon-class="icon-sm"></span>
+        </button>
+      </div>
+      <p class="section-desc" id="confirmModalDesc" style="font-size:13.5px; color:var(--text-secondary);"></p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="confirmModal">Huỷ</button>
+        <button type="button" class="btn btn-danger" id="confirmModalOkBtn">Xoá</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="/ui/icons.js"></script>
+  <script src="/ui/app.js"></script>
+</body>
+</html>

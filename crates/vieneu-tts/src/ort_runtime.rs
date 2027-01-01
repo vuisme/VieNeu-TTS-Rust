@@ -196,6 +196,10 @@ pub fn resolve_onnxruntime_lib(home: &Path) -> Option<PathBuf> {
         if let Some(dir) = exe.parent() {
             search_dirs.push(dir.join("runtime"));
             search_dirs.push(dir.to_path_buf());
+            if let Some(contents) = dir.parent() {
+                search_dirs.push(contents.join("Frameworks"));
+                search_dirs.push(contents.join("Resources").join("runtime"));
+            }
         }
     }
     for dir in search_dirs {

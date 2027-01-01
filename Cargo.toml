@@ -4,6 +4,7 @@ members = [
     "crates/sea-g2p",
     "crates/vieneu-tts",
     "crates/vieneu-cli",
+    "crates/vieneu-desktop",
 ]
 
 [profile.release]

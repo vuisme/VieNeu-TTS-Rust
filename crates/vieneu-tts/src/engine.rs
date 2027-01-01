@@ -457,6 +457,18 @@ fn candidate_sea_g2p_dicts(home: &Path) -> Vec<PathBuf> {
     }
     out.push(home.join("models").join("sea_g2p.bin"));
     out.push(home.join("sea_g2p.bin"));
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            out.push(dir.join("models").join("sea_g2p.bin"));
+            out.push(dir.join("assets").join("sea_g2p.bin"));
+            if let Some(contents) = dir.parent() {
+                let res = contents.join("Resources");
+                out.push(res.join("assets").join("sea_g2p.bin"));
+                out.push(res.join("models").join("sea_g2p.bin"));
+                out.push(res.join("sea_g2p.bin"));
+            }
+        }
+    }
     out
 }
 
@@ -475,6 +487,12 @@ fn candidate_preset_voices_files(home: &Path) -> Vec<PathBuf> {
         if let Some(dir) = exe.parent() {
             out.push(dir.join("assets").join("voices_v3_turbo.json"));
             out.push(dir.join("models").join("voices_v3_turbo.json"));
+            if let Some(contents) = dir.parent() {
+                let res = contents.join("Resources");
+                out.push(res.join("assets").join("voices_v3_turbo.json"));
+                out.push(res.join("models").join("voices_v3_turbo.json"));
+                out.push(res.join("voices_v3_turbo.json"));
+            }
         }
     }
     out
@@ -496,6 +514,12 @@ fn candidate_nano_voices_files(home: &Path) -> Vec<PathBuf> {
         if let Some(dir) = exe.parent() {
             out.push(dir.join("assets").join("voices_v3_nano.json"));
             out.push(dir.join("models").join("voices_v3_nano.json"));
+            if let Some(contents) = dir.parent() {
+                let res = contents.join("Resources");
+                out.push(res.join("assets").join("voices_v3_nano.json"));
+                out.push(res.join("models").join("voices_v3_nano.json"));
+                out.push(res.join("voices_v3_nano.json"));
+            }
         }
     }
     out
@@ -8182,7 +8206,22 @@ impl OrtDownloadFlavor {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DownloadProgressEvent {
+    pub phase: String, // "ort" | "voices" | "g2p" | "checkpoint" | "done"
+    pub repo: Option<String>,
+    pub file: Option<String>,
+    pub file_index: usize,
+    pub file_total: usize,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub message: String,
+}
+
+pub type DownloadProgressCallback =
+    std::sync::Arc<dyn Fn(DownloadProgressEvent) + Send + Sync>;
+
+#[derive(Clone)]
 pub struct DownloadOptions {
     pub include_enhanced: bool,
     pub include_base: bool,
@@ -8196,6 +8235,27 @@ pub struct DownloadOptions {
     pub hf_endpoint: String,
     pub hf_token: Option<String>,
     pub ort_flavor: OrtDownloadFlavor,
+    pub progress: Option<DownloadProgressCallback>,
+}
+
+impl std::fmt::Debug for DownloadOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DownloadOptions")
+            .field("include_enhanced", &self.include_enhanced)
+            .field("include_base", &self.include_base)
+            .field("include_q8_gguf", &self.include_q8_gguf)
+            .field("include_nano", &self.include_nano)
+            .field("include_clone_assets", &self.include_clone_assets)
+            .field("backend", &self.backend)
+            .field("explicit_ort_requested", &self.explicit_ort_requested)
+            .field("custom_hf_repo", &self.custom_hf_repo)
+            .field("custom_hf_rev", &self.custom_hf_rev)
+            .field("hf_endpoint", &self.hf_endpoint)
+            .field("hf_token", &self.hf_token.as_ref().map(|_| "<redacted>"))
+            .field("ort_flavor", &self.ort_flavor)
+            .field("progress", &self.progress.as_ref().map(|_| "<callback>"))
+            .finish()
+    }
 }
 
 impl Default for DownloadOptions {
@@ -8223,6 +8283,7 @@ impl Default for DownloadOptions {
             hf_endpoint,
             hf_token,
             ort_flavor: OrtDownloadFlavor::Auto,
+            progress: None,
         }
     }
 }
@@ -8270,6 +8331,7 @@ async fn download_url_streaming(
     url: &str,
     dest: &Path,
     bearer_token: Option<&str>,
+    on_bytes: Option<&(dyn Fn(u64, Option<u64>) + Send + Sync)>,
 ) -> Result<(u64, String), String> {
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)
@@ -8282,7 +8344,7 @@ async fn download_url_streaming(
     // sent as `If-Range` so a file that changed upstream between attempts restarts from 0.
     let mut validator: Option<String> = None;
     for attempt in 1..=DOWNLOAD_MAX_ATTEMPTS {
-        match download_attempt(client, url, &tmp, bearer_token, &mut validator).await {
+        match download_attempt(client, url, &tmp, bearer_token, &mut validator, on_bytes).await {
             Ok(AttemptOutcome::Done(written, sha)) => {
                 std::fs::rename(&tmp, dest)
                     .map_err(|e| format!("Không hoàn tất tệp {}: {e}", dest.display()))?;
@@ -8333,6 +8395,7 @@ async fn download_attempt(
     tmp: &Path,
     bearer_token: Option<&str>,
     validator: &mut Option<String>,
+    on_bytes: Option<&(dyn Fn(u64, Option<u64>) + Send + Sync)>,
 ) -> Result<AttemptOutcome, String> {
     let mut have = std::fs::metadata(tmp).map(|m| m.len()).unwrap_or(0);
     if have > 0 && validator.is_none() {
@@ -8425,6 +8488,10 @@ async fn download_attempt(
             .map_err(|e| format!("Không tạo được tệp tạm {}: {e}", tmp.display()))?
     };
     let total = resp.content_length().map(|len| len + written);
+    let mut last_emit = std::time::Instant::now();
+    if let Some(cb) = on_bytes {
+        cb(written, total);
+    }
     let mut stream = resp.bytes_stream();
     let mut next_log: u64 = (written / (32 * 1024 * 1024) + 1) * 32 * 1024 * 1024;
     while let Some(chunk_res) = stream.next().await {
@@ -8442,6 +8509,13 @@ async fn download_attempt(
             .map_err(|e| format!("Lỗi ghi tệp tạm: {e}"))?;
         hasher.update(&chunk);
         written += chunk.len() as u64;
+        if let Some(cb) = on_bytes {
+            let at_end = total.is_some_and(|t| written >= t);
+            if at_end || last_emit.elapsed() >= std::time::Duration::from_millis(120) {
+                cb(written, total);
+                last_emit = std::time::Instant::now();
+            }
+        }
         if written >= next_log {
             if let Some(t) = total {
                 eprintln!(
@@ -8462,6 +8536,9 @@ async fn download_attempt(
                 "Tải {url} bị ngắt giữa chừng ({written}/{t} byte)"
             )));
         }
+    }
+    if let Some(cb) = on_bytes {
+        cb(written, total.or(Some(written)));
     }
     Ok(AttemptOutcome::Done(
         written,
@@ -8815,6 +8892,8 @@ async fn ensure_ort_runtime_downloaded(
     client: &reqwest::Client,
     home: &Path,
     flavor: OrtDownloadFlavor,
+    progress: Option<&DownloadProgressCallback>,
+    file_total: usize,
 ) -> Result<Vec<String>, String> {
     if flavor == OrtDownloadFlavor::None {
         return Ok(Vec::new());
@@ -8853,8 +8932,40 @@ async fn ensure_ort_runtime_downloaded(
         "https://github.com/microsoft/onnxruntime/releases/download/v{ort_ver}/{asset}"
     );
     eprintln!("[download] ONNX Runtime v{ort_ver} :: {asset}");
+    if let Some(cb) = progress {
+        cb(DownloadProgressEvent {
+            phase: "ort".to_string(),
+            repo: Some("microsoft/onnxruntime".to_string()),
+            file: Some(asset.clone()),
+            file_index: 1,
+            file_total,
+            downloaded_bytes: 0,
+            total_bytes: None,
+            message: format!("Đang tải ONNX Runtime v{ort_ver} ({asset})..."),
+        });
+    }
     let archive_path = runtime_dir.join(format!("{asset}.download"));
-    let _ = download_url_streaming(client, &url, &archive_path, None).await?;
+    let asset_clone = asset.clone();
+    let ort_ver_owned = ort_ver.to_string();
+    let on_bytes_cb = progress.map(|cb| {
+        let cb = cb.clone();
+        move |downloaded: u64, total: Option<u64>| {
+            cb(DownloadProgressEvent {
+                phase: "ort".to_string(),
+                repo: Some("microsoft/onnxruntime".to_string()),
+                file: Some(asset_clone.clone()),
+                file_index: 1,
+                file_total,
+                downloaded_bytes: downloaded,
+                total_bytes: total,
+                message: format!("ONNX Runtime v{ort_ver_owned} :: {asset_clone}"),
+            });
+        }
+    });
+    let on_bytes_ref: Option<&(dyn Fn(u64, Option<u64>) + Send + Sync)> = on_bytes_cb
+        .as_ref()
+        .map(|f| f as &(dyn Fn(u64, Option<u64>) + Send + Sync));
+    let _ = download_url_streaming(client, &url, &archive_path, None, on_bytes_ref).await?;
     clean_existing_ort_files(&runtime_dir);
     let extracted = if asset.ends_with(".zip") {
         let bytes = std::fs::read(&archive_path)
@@ -9185,15 +9296,31 @@ pub async fn download_models_with_options(
         ));
     }
 
+    let spec_file_count: usize = specs.iter().map(|(_, _, _, files)| files.len()).sum();
+    let ort_step = usize::from(need_ort && opts.ort_flavor != OrtDownloadFlavor::None);
+    let voices_step = usize::from(need_turbo_voices) + usize::from(opts.include_nano);
+    let g2p_step = 1usize;
+    let file_total = (ort_step + voices_step + g2p_step + spec_file_count).max(1);
+    let mut step_index: usize = 0;
+
     // 1. Ensure ONNX Runtime shared library ONLY when ONNX / Nano / clone / explicit `--ort` is needed
     let ort_extracted = if need_ort && opts.ort_flavor != OrtDownloadFlavor::None {
-        ensure_ort_runtime_downloaded(&client, home, opts.ort_flavor).await?
+        step_index += 1;
+        ensure_ort_runtime_downloaded(
+            &client,
+            home,
+            opts.ort_flavor,
+            opts.progress.as_ref(),
+            file_total,
+        )
+        .await?
     } else {
         Vec::new()
     };
 
     // 2. Ensure `models/voices_v3_turbo.json` and/or `models/voices_v3_nano.json`
     if need_turbo_voices {
+        step_index += 1;
         let voices_dest = models_root.join("voices_v3_turbo.json");
         let bundled = home.join("assets").join("voices_v3_turbo.json");
         if bundled.is_file() {
@@ -9215,12 +9342,32 @@ pub async fn download_models_with_options(
             }
         } else if !voices_dest.is_file() {
             eprintln!("[download] voices_v3_turbo.json");
+            let idx = step_index;
+            let on_bytes_cb = opts.progress.as_ref().map(|cb| {
+                let cb = cb.clone();
+                move |downloaded: u64, total: Option<u64>| {
+                    cb(DownloadProgressEvent {
+                        phase: "voices".to_string(),
+                        repo: None,
+                        file: Some("voices_v3_turbo.json".to_string()),
+                        file_index: idx,
+                        file_total,
+                        downloaded_bytes: downloaded,
+                        total_bytes: total,
+                        message: "Đang tải danh mục voices_v3_turbo.json...".to_string(),
+                    });
+                }
+            });
+            let on_bytes_ref = on_bytes_cb
+                .as_ref()
+                .map(|f| f as &(dyn Fn(u64, Option<u64>) + Send + Sync));
             let _ =
-                download_url_streaming(&client, VOICES_JSON_FALLBACK_URL, &voices_dest, None)
+                download_url_streaming(&client, VOICES_JSON_FALLBACK_URL, &voices_dest, None, on_bytes_ref)
                     .await?;
         }
     }
     if opts.include_nano {
+        step_index += 1;
         let nano_voices_dest = models_root.join("voices_v3_nano.json");
         if !nano_voices_dest.is_file() {
             let bundled = home.join("assets").join("voices_v3_nano.json");
@@ -9229,11 +9376,31 @@ pub async fn download_models_with_options(
                     .map_err(|e| format!("Không sao chép được assets/voices_v3_nano.json: {e}"))?;
             } else {
                 eprintln!("[download] voices_v3_nano.json");
+                let idx = step_index;
+                let on_bytes_cb = opts.progress.as_ref().map(|cb| {
+                    let cb = cb.clone();
+                    move |downloaded: u64, total: Option<u64>| {
+                        cb(DownloadProgressEvent {
+                            phase: "voices".to_string(),
+                            repo: None,
+                            file: Some("voices_v3_nano.json".to_string()),
+                            file_index: idx,
+                            file_total,
+                            downloaded_bytes: downloaded,
+                            total_bytes: total,
+                            message: "Đang tải danh mục voices_v3_nano.json...".to_string(),
+                        });
+                    }
+                });
+                let on_bytes_ref = on_bytes_cb
+                    .as_ref()
+                    .map(|f| f as &(dyn Fn(u64, Option<u64>) + Send + Sync));
                 let _ = download_url_streaming(
                     &client,
                     VOICES_NANO_FALLBACK_URL,
                     &nano_voices_dest,
                     None,
+                    on_bytes_ref,
                 )
                 .await?;
             }
@@ -9241,13 +9408,33 @@ pub async fn download_models_with_options(
     }
 
     // 3. Ensure `models/sea_g2p.bin`
+    step_index += 1;
     let g2p_dest = models_root.join("sea_g2p.bin");
     if !g2p_dest.is_file() {
         let mut last_err = String::new();
         let mut ok = false;
+        let idx = step_index;
         for url in SEA_G2P_URLS {
             eprintln!("[download] sea_g2p.bin <- {url}");
-            match download_url_streaming(&client, url, &g2p_dest, None).await {
+            let on_bytes_cb = opts.progress.as_ref().map(|cb| {
+                let cb = cb.clone();
+                move |downloaded: u64, total: Option<u64>| {
+                    cb(DownloadProgressEvent {
+                        phase: "g2p".to_string(),
+                        repo: None,
+                        file: Some("sea_g2p.bin".to_string()),
+                        file_index: idx,
+                        file_total,
+                        downloaded_bytes: downloaded,
+                        total_bytes: total,
+                        message: "Đang tải từ điển G2P tiếng Việt (sea_g2p.bin)...".to_string(),
+                    });
+                }
+            });
+            let on_bytes_ref = on_bytes_cb
+                .as_ref()
+                .map(|f| f as &(dyn Fn(u64, Option<u64>) + Send + Sync));
+            match download_url_streaming(&client, url, &g2p_dest, None, on_bytes_ref).await {
                 Ok(_) => {
                     ok = true;
                     break;
@@ -9261,6 +9448,17 @@ pub async fn download_models_with_options(
         if !ok {
             return Err(format!("Không tải được sea_g2p.bin: {last_err}"));
         }
+    } else if let Some(cb) = opts.progress.as_ref() {
+        cb(DownloadProgressEvent {
+            phase: "g2p".to_string(),
+            repo: None,
+            file: Some("sea_g2p.bin".to_string()),
+            file_index: step_index,
+            file_total,
+            downloaded_bytes: 0,
+            total_bytes: None,
+            message: "Đã có sẵn sea_g2p.bin".to_string(),
+        });
     }
 
     // 4. Download selected HuggingFace checkpoints + MOSS codec
@@ -9269,13 +9467,48 @@ pub async fn download_models_with_options(
         std::fs::create_dir_all(&target_dir)
             .map_err(|e| format!("Không tạo được thư mục model: {e}"))?;
         for rel in rel_files {
+            step_index += 1;
             let dest = target_dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
             let (bytes_len, digest) = if dest.is_file() {
+                if let Some(cb) = opts.progress.as_ref() {
+                    let existing_len = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+                    cb(DownloadProgressEvent {
+                        phase: "checkpoint".to_string(),
+                        repo: Some(repo.clone()),
+                        file: Some(rel.clone()),
+                        file_index: step_index,
+                        file_total,
+                        downloaded_bytes: existing_len,
+                        total_bytes: Some(existing_len),
+                        message: format!("Đã có sẵn {repo} :: {rel}"),
+                    });
+                }
                 sha256_file_hex(&dest)?
             } else {
                 let url = format!("{hf_base}/{repo}/resolve/{rev}/{rel}");
                 eprintln!("[download] {repo} :: {rel}");
-                download_url_streaming(&client, &url, &dest, opts.hf_token.as_deref()).await?
+                let idx = step_index;
+                let repo_clone = repo.clone();
+                let rel_clone = rel.clone();
+                let on_bytes_cb = opts.progress.as_ref().map(|cb| {
+                    let cb = cb.clone();
+                    move |downloaded: u64, total: Option<u64>| {
+                        cb(DownloadProgressEvent {
+                            phase: "checkpoint".to_string(),
+                            repo: Some(repo_clone.clone()),
+                            file: Some(rel_clone.clone()),
+                            file_index: idx,
+                            file_total,
+                            downloaded_bytes: downloaded,
+                            total_bytes: total,
+                            message: format!("{repo_clone} :: {rel_clone}"),
+                        });
+                    }
+                });
+                let on_bytes_ref = on_bytes_cb
+                    .as_ref()
+                    .map(|f| f as &(dyn Fn(u64, Option<u64>) + Send + Sync));
+                download_url_streaming(&client, &url, &dest, opts.hf_token.as_deref(), on_bytes_ref).await?
             };
             let rel_to_models = dest
                 .strip_prefix(&models_root)
@@ -9310,6 +9543,18 @@ pub async fn download_models_with_options(
     std::fs::write(&tmp, pretty).map_err(|e| format!("Không ghi được manifest.tmp: {e}"))?;
     std::fs::rename(&tmp, models_root.join("manifest.json"))
         .map_err(|e| format!("Không ghi được manifest.json: {e}"))?;
+    if let Some(cb) = opts.progress.as_ref() {
+        cb(DownloadProgressEvent {
+            phase: "done".to_string(),
+            repo: None,
+            file: None,
+            file_index: file_total,
+            file_total,
+            downloaded_bytes: 0,
+            total_bytes: None,
+            message: "Hoàn tất tải và xác minh model!".to_string(),
+        });
+    }
     Ok(manifest)
 }
 
