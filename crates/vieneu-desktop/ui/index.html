@@ -24,18 +24,31 @@
     </div>
 
     <div class="header-actions">
-      <button type="button" class="topbar-dl-pill" id="topbarDlBtn" style="display:none;" title="Xem tiến trình tải xuống">
-        <span class="topbar-dl-icon" id="topbarDlIcon" data-icon="download" data-icon-class="icon-sm"></span>
-        <span class="topbar-dl-body">
-          <span class="topbar-dl-row">
-            <span class="topbar-dl-label" id="topbarDlLabel">Đang tải</span>
-            <span class="topbar-dl-pct" id="topbarDlPct">0%</span>
-          </span>
+      <div class="topbar-dl-wrap" id="topbarDlWrap" style="display:none;">
+        <button type="button" class="topbar-dl-pill" id="topbarDlBtn" aria-expanded="false" aria-haspopup="true" title="Xem tiến trình tải xuống">
+          <span class="topbar-dl-icon" id="topbarDlIcon" data-icon="download" data-icon-class="icon-sm"></span>
           <span class="topbar-dl-track">
             <span class="topbar-dl-fill" id="topbarDlFill"></span>
           </span>
-        </span>
-      </button>
+        </button>
+
+        <div class="dl-popover" id="topbarDlPopover" role="dialog" aria-label="Chi tiết tải xuống">
+          <div class="dl-pop-head">
+            <span class="dl-pop-title" id="dlPopTitle">Đang tải xuống</span>
+            <span class="dl-pop-pct" id="dlPopPct">0%</span>
+          </div>
+          <div class="dl-pop-target" id="dlPopTarget">Bộ giọng AI</div>
+          <div class="dl-pop-bar"><span class="dl-pop-bar-fill" id="dlPopFill"></span></div>
+          <div class="dl-pop-meta">
+            <span id="dlPopFile">Đang kết nối…</span>
+            <span id="dlPopSize">—</span>
+          </div>
+          <div class="dl-pop-sub" id="dlPopMsg"></div>
+          <div class="dl-pop-foot">
+            <button type="button" class="btn btn-secondary btn-sm" id="dlPopOpenTabBtn" style="flex:1;">Xem chi tiết</button>
+          </div>
+        </div>
+      </div>
 
       <div class="hw-monitor-wrap" id="hwMonitorWrap">
         <button type="button" class="hw-pill" id="hwMonitorBtn" aria-expanded="false" aria-haspopup="true" title="Trạng thái RAM / VRAM trực tiếp">
@@ -118,9 +131,15 @@
                 <span class="hw-seg app" id="hwSegApp"></span>
                 <span class="hw-seg model" id="hwSegModel"></span>
               </div>
-              <div class="hw-share-strip">
-                <span class="hw-share-item"><span class="hw-dot app-seg"></span><span id="hwPopAppShare">VieNeu --</span></span>
-                <span class="hw-share-item"><span class="hw-dot model-seg"></span><span id="hwPopModelShare">Model 0 MB</span></span>
+              <div class="hw-share-list">
+                <div class="hw-share-row">
+                  <span class="hw-share-name"><span class="hw-dot app-seg"></span>Ứng dụng VieNeu</span>
+                  <span class="hw-share-val" id="hwPopAppShare">--</span>
+                </div>
+                <div class="hw-share-row">
+                  <span class="hw-share-name"><span class="hw-dot model-seg"></span>Model AI</span>
+                  <span class="hw-share-val" id="hwPopModelShare">Đã dọn (0 MB)</span>
+                </div>
               </div>
             </div>
 

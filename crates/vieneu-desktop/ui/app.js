@@ -537,17 +537,19 @@
       if ($("hwSegModel")) $("hwSegModel").style.width = `${Math.max(0, Math.min(100 - otherPct - basePct, modelPct)).toFixed(1)}%`;
     }
     if ($("hwPopAppShare")) {
-      const pctTxt = shareUsedPct >= 0.5 ? ` (${shareUsedPct.toFixed(shareUsedPct < 10 ? 1 : 0)}% RAM dùng)` : "";
-      $("hwPopAppShare").textContent = `VieNeu ${formatMemLong(appBaseMb)}${modelMb === 0 ? pctTxt : ""}`;
+      const appPctTxt = usedMb > 0 && appBaseMb > 0
+        ? ` (${((appBaseMb / usedMb) * 100).toFixed(1)}%)`
+        : "";
+      $("hwPopAppShare").textContent = `${formatMemLong(appBaseMb)}${appPctTxt}`;
     }
     if ($("hwPopModelShare")) {
       if (t.model_loaded && modelMb > 0) {
-        const pctTxt = shareUsedPct >= 0.5 ? ` · Tổng ${shareUsedPct.toFixed(shareUsedPct < 10 ? 1 : 0)}%` : "";
-        $("hwPopModelShare").textContent = `Model ${formatMemLong(modelMb)}${pctTxt}`;
+        const totTxt = shareUsedPct >= 0.5 ? ` · Tổng ${shareUsedPct.toFixed(shareUsedPct < 10 ? 1 : 0)}%` : "";
+        $("hwPopModelShare").textContent = `${formatMemLong(modelMb)}${totTxt}`;
       } else if (t.model_loaded) {
-        $("hwPopModelShare").textContent = "Model đang nạp";
+        $("hwPopModelShare").textContent = "Đang nạp…";
       } else {
-        $("hwPopModelShare").textContent = "Model: đã dọn (0 MB)";
+        $("hwPopModelShare").textContent = "Đã dọn (0 MB)";
       }
     }
 
@@ -1929,15 +1931,27 @@
     }
   }
 
-  function updateTopbarDownload(snap, pct, speed) {
+  function setDlPopoverOpen(open) {
+    state.dlPopoverOpen = !!open;
+    const pop = $("topbarDlPopover");
     const btn = $("topbarDlBtn");
-    if (!btn) return;
+    if (pop) pop.classList.toggle("open", state.dlPopoverOpen);
+    if (btn) btn.setAttribute("aria-expanded", state.dlPopoverOpen ? "true" : "false");
+    if (state.dlPopoverOpen && state.hwPopoverOpen) setHwPopoverOpen(false);
+  }
+
+  function updateTopbarDownload(snap, pct, speed) {
+    const wrap = $("topbarDlWrap");
+    const btn = $("topbarDlBtn");
+    const pop = $("topbarDlPopover");
+    if (!wrap || !btn) return;
     if (state.topbarDlHideTimer) {
       clearTimeout(state.topbarDlHideTimer);
       state.topbarDlHideTimer = null;
     }
     if (!snap || snap.state === "idle") {
-      btn.style.display = "none";
+      setDlPopoverOpen(false);
+      wrap.style.display = "none";
       btn.classList.remove("is-running", "is-done", "is-error");
       return;
     }
@@ -1947,23 +1961,61 @@
     const failed = snap.state === "failed";
     state.topbarDlTarget = snap.target || null;
 
-    btn.style.display = "inline-flex";
+    wrap.style.display = "inline-flex";
     btn.classList.toggle("is-running", running);
     btn.classList.toggle("is-done", done);
     btn.classList.toggle("is-error", failed);
+    if (pop) {
+      pop.classList.toggle("is-running", running);
+      pop.classList.toggle("is-done", done);
+      pop.classList.toggle("is-error", failed);
+    }
 
     const shortName = formatDownloadShortName(snap.target);
+    const barPct = done ? 100 : Math.max(6, Math.min(100, pct));
     $("topbarDlIcon").innerHTML = icon(done ? "check" : failed ? "alert" : "download", "icon-sm");
-    $("topbarDlLabel").textContent = done ? "Tải xong" : failed ? "Lỗi tải" : shortName;
-    $("topbarDlPct").textContent = failed ? "!" : `${done ? 100 : pct}%`;
-    $("topbarDlFill").style.width = `${done ? 100 : Math.max(6, Math.min(100, pct))}%`;
+    $("topbarDlFill").style.width = `${barPct}%`;
     btn.title = running
-      ? `${snap.message || `Đang tải ${shortName}`} (${pct}%${speed && speed !== "—" ? ` · ${speed}` : ""})`
-      : snap.message || shortName;
+      ? `${shortName} (${pct}%) — bấm xem chi tiết`
+      : `${shortName} — ${done ? "Tải xong" : "Tải lỗi"}`;
+
+    // Populate summary popover
+    if ($("dlPopTitle")) {
+      $("dlPopTitle").textContent = done ? "Tải hoàn tất" : failed ? "Tải thất bại" : "Đang tải xuống";
+    }
+    if ($("dlPopPct")) {
+      $("dlPopPct").textContent = failed ? "Lỗi" : `${done ? 100 : pct}%`;
+    }
+    if ($("dlPopTarget")) {
+      $("dlPopTarget").textContent = snap.repo ? `${shortName} · ${snap.repo}` : shortName;
+    }
+    if ($("dlPopFill")) {
+      $("dlPopFill").style.width = `${barPct}%`;
+    }
+    if ($("dlPopFile")) {
+      const idxTxt = snap.file_total > 0 ? ` (${snap.file_index}/${snap.file_total})` : "";
+      $("dlPopFile").textContent = snap.file ? `${snap.file}${idxTxt}` : (done ? "Tất cả tệp đã sẵn sàng" : "Đang kết nối…");
+    }
+    if ($("dlPopSize")) {
+      const sizeTxt = snap.total_bytes
+        ? `${formatBytes(snap.downloaded_bytes)} / ${formatBytes(snap.total_bytes)}`
+        : snap.downloaded_bytes > 0
+          ? formatBytes(snap.downloaded_bytes)
+          : "";
+      const spdTxt = running && speed && speed !== "—" ? speed : "";
+      $("dlPopSize").textContent = [sizeTxt, spdTxt].filter(Boolean).join(" · ") || "—";
+    }
+    if ($("dlPopMsg")) {
+      $("dlPopMsg").textContent = snap.error || snap.message || "";
+    }
+    if ($("dlPopOpenTabBtn")) {
+      $("dlPopOpenTabBtn").textContent = snap.target === "app_update" ? "Mở cửa sổ cập nhật" : "Mở mục Bộ giọng AI";
+    }
 
     if (done || failed) {
       state.topbarDlHideTimer = setTimeout(() => {
-        btn.style.display = "none";
+        if (state.dlPopoverOpen) return;
+        wrap.style.display = "none";
         btn.classList.remove("is-running", "is-done", "is-error");
       }, done ? 5000 : 7000);
     }
@@ -2195,22 +2247,30 @@
     $("settingsBtn").addEventListener("click", () => openModal("settingsModal"));
     $("engineStatusBtn").addEventListener("click", () => openModal("settingsModal"));
 
-    $("topbarDlBtn").addEventListener("click", () => {
-      if (state.topbarDlTarget === "app_update") {
-        openModal("updateModal");
-      } else {
-        switchTab("models");
-        const box = $("downloadConsole");
-        if (box && box.style.display !== "none") {
-          box.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        }
-      }
+    $("topbarDlBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      setDlPopoverOpen(!state.dlPopoverOpen);
     });
+    if ($("dlPopOpenTabBtn")) {
+      $("dlPopOpenTabBtn").addEventListener("click", () => {
+        setDlPopoverOpen(false);
+        if (state.topbarDlTarget === "app_update") {
+          openModal("updateModal");
+        } else {
+          switchTab("models");
+          const box = $("downloadConsole");
+          if (box && box.style.display !== "none") {
+            box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
+        }
+      });
+    }
 
     // Topbar hardware telemetry popover
     if ($("hwMonitorBtn")) {
       $("hwMonitorBtn").addEventListener("click", (e) => {
         e.stopPropagation();
+        if (state.dlPopoverOpen) setDlPopoverOpen(false);
         setHwPopoverOpen(!state.hwPopoverOpen);
       });
     }
@@ -2230,10 +2290,14 @@
       if (state.hwPopoverOpen && !e.target.closest("#hwMonitorWrap")) {
         setHwPopoverOpen(false);
       }
+      if (state.dlPopoverOpen && !e.target.closest("#topbarDlWrap")) {
+        setDlPopoverOpen(false);
+      }
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && state.hwPopoverOpen) {
-        setHwPopoverOpen(false);
+      if (e.key === "Escape") {
+        if (state.hwPopoverOpen) setHwPopoverOpen(false);
+        if (state.dlPopoverOpen) setDlPopoverOpen(false);
       }
     });
 
@@ -2242,7 +2306,7 @@
     if (headerEl) {
       headerEl.addEventListener("mousedown", (e) => {
         if (e.button !== 0) return;
-        if (e.target.closest("button, a, input, select, textarea, label, [role='button'], .hw-popover")) return;
+        if (e.target.closest("button, a, input, select, textarea, label, [role='button'], .hw-popover, .dl-popover")) return;
         if (!window.__VIENEU_WINDOW_CHROME__) return;
         if (e.detail === 2) {
           postWindowCmd("win:toggle_maximize");
