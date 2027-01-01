@@ -87,6 +87,9 @@
     synthAbort: null,
     synthCancelling: false,
     synthPct: 0,
+    telemetry: null,
+    hwPopoverOpen: false,
+    telemetryTimer: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -387,6 +390,207 @@
     } catch (e) {
       showToast(e.message, "error");
     }
+  }
+
+  // Hardware Telemetry Sparkline (RAM / VRAM / App RSS / CPU)
+  function formatMemShort(mb) {
+    const n = Math.max(0, Number(mb || 0));
+    if (n >= 1024) return `${(n / 1024).toFixed(1)}G`;
+    return `${Math.round(n)}M`;
+  }
+
+  function formatMemLong(mb) {
+    const n = Math.max(0, Number(mb || 0));
+    if (n >= 1024) return `${(n / 1024).toFixed(1)} GB`;
+    return `${Math.round(n)} MB`;
+  }
+
+  function buildSmoothSparkPaths(values, width, height, padY = 2) {
+    if (!values || !values.length) {
+      return { lineD: "", areaD: "", lastX: width - 2, lastY: height - padY };
+    }
+    const pts = values.length === 1 ? [values[0], values[0]] : values;
+    const innerH = Math.max(4, height - padY * 2);
+    const padX = 1.5;
+    const innerW = Math.max(4, width - padX * 2);
+    const step = innerW / Math.max(1, pts.length - 1);
+    const coords = pts.map((v, i) => {
+      const clamped = Math.max(0, Math.min(100, Number(v || 0)));
+      const x = padX + i * step;
+      const y = padY + innerH * (1 - clamped / 100);
+      return [x, y];
+    });
+
+    let lineD = `M ${coords[0][0].toFixed(1)} ${coords[0][1].toFixed(1)}`;
+    for (let i = 1; i < coords.length; i++) {
+      const [x0, y0] = coords[i - 1];
+      const [x1, y1] = coords[i];
+      const mx = (x0 + x1) / 2;
+      lineD += ` C ${mx.toFixed(1)} ${y0.toFixed(1)}, ${mx.toFixed(1)} ${y1.toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+    }
+    const [lastX, lastY] = coords[coords.length - 1];
+    const [firstX] = coords[0];
+    const areaD = `${lineD} L ${lastX.toFixed(1)} ${height.toFixed(1)} L ${firstX.toFixed(1)} ${height.toFixed(1)} Z`;
+    return { lineD, areaD, lastX, lastY };
+  }
+
+  function applySparkSeries(areaId, lineId, dotId, values, width, height, padY) {
+    const areaEl = $(areaId);
+    const lineEl = $(lineId);
+    const dotEl = $(dotId);
+    if (!areaEl || !lineEl || !dotEl) return;
+    if (!values || !values.length) {
+      areaEl.setAttribute("d", "");
+      lineEl.setAttribute("d", "");
+      dotEl.style.display = "none";
+      return;
+    }
+    const { lineD, areaD, lastX, lastY } = buildSmoothSparkPaths(values, width, height, padY);
+    areaEl.setAttribute("d", areaD);
+    lineEl.setAttribute("d", lineD);
+    dotEl.setAttribute("cx", lastX.toFixed(1));
+    dotEl.setAttribute("cy", lastY.toFixed(1));
+    dotEl.style.display = "";
+  }
+
+  function renderHardwareTelemetry(t) {
+    if (!t) return;
+    state.telemetry = t;
+    const hist = Array.isArray(t.history) && t.history.length
+      ? t.history
+      : [{ ram_pct: t.ram_percent || 0, vram_pct: t.vram_percent ?? null, app_mb: t.app_ram_mb || 0, cpu_pct: t.cpu_percent ?? null }];
+
+    const hasDiscreteVram = Boolean(t.gpu_available && !t.gpu_unified && typeof t.vram_used_mb === "number");
+    const ramSeries = hist.map((p) => Number(p.ram_pct || 0));
+    const secSeries = hasDiscreteVram
+      ? hist.map((p) => Number(p.vram_pct ?? t.vram_percent ?? 0))
+      : hist.some((p) => typeof p.cpu_pct === "number")
+        ? hist.map((p) => Number(p.cpu_pct ?? 0))
+        : [];
+
+    // Compact topbar sparkline (50x22)
+    applySparkSeries("hwMiniRamArea", "hwMiniRamLine", "hwMiniRamDot", ramSeries, 50, 22, 2.5);
+    applySparkSeries("hwMiniVramArea", "hwMiniVramLine", "hwMiniVramDot", secSeries, 50, 22, 2.5);
+
+    // Compact topbar 2-line metrics
+    const ramEl = $("hwPillRam");
+    if (ramEl) {
+      ramEl.textContent = t.ram_total_mb > 0
+        ? `RAM ${formatMemShort(t.ram_used_mb)}`
+        : `RAM ${Math.round(t.ram_percent || 0)}%`;
+    }
+    const subEl = $("hwPillSub");
+    const subDot = $("hwPillSubDot");
+    if (subEl) {
+      if (hasDiscreteVram) {
+        subEl.textContent = `VRAM ${formatMemShort(t.vram_used_mb)}`;
+        if (subDot) subDot.className = "hw-dot vram";
+      } else if (t.app_ram_mb > 0) {
+        subEl.textContent = `App ${formatMemShort(t.app_ram_mb)}`;
+        if (subDot) subDot.className = t.gpu_unified ? "hw-dot vram" : "hw-dot app";
+      } else if (typeof t.cpu_percent === "number") {
+        subEl.textContent = `CPU ${Math.round(t.cpu_percent)}%`;
+        if (subDot) subDot.className = "hw-dot vram";
+      } else {
+        subEl.textContent = `${t.device_mode || "CPU"}`;
+      }
+    }
+
+    // Popover expanded sparkline (256x68) & breakdown rows
+    const modeBadge = $("hwPopModeBadge");
+    if (modeBadge) {
+      modeBadge.textContent = t.model_loaded ? `${t.device_mode || "CPU"} · Hoạt động` : `${t.device_mode || "CPU"} · Nghỉ`;
+    }
+    const legSecond = $("hwPopLegSecond");
+    if (legSecond) {
+      legSecond.innerHTML = hasDiscreteVram
+        ? `<span class="hw-dot vram"></span>VRAM`
+        : `<span class="hw-dot vram"></span>CPU`;
+    }
+
+    applySparkSeries("hwDetRamArea", "hwDetRamLine", "hwDetRamDot", ramSeries, 256, 68, 5);
+    applySparkSeries("hwDetSecArea", "hwDetSecLine", "hwDetSecDot", secSeries, 256, 68, 5);
+
+    const ramPct = Math.max(0, Math.min(100, Number(t.ram_percent || 0)));
+    if ($("hwPopRamVal")) {
+      $("hwPopRamVal").textContent = t.ram_total_mb > 0
+        ? `${formatMemLong(t.ram_used_mb)} / ${formatMemLong(t.ram_total_mb)} (${Math.round(ramPct)}%)`
+        : `${Math.round(ramPct)}%`;
+    }
+    if ($("hwPopRamBar")) $("hwPopRamBar").style.width = `${ramPct.toFixed(1)}%`;
+
+    const appMb = Number(t.app_ram_mb || 0);
+    const appPct = t.ram_total_mb > 0 ? Math.min(100, (appMb / t.ram_total_mb) * 100) : Math.min(100, (appMb / 2048) * 100);
+    if ($("hwPopAppVal")) {
+      $("hwPopAppVal").textContent = `${formatMemLong(appMb)} · ${t.model_loaded ? "Đã nạp model" : "Đã giải phóng"}`;
+    }
+    if ($("hwPopAppBar")) $("hwPopAppBar").style.width = `${Math.max(appMb > 0 ? 3 : 0, appPct).toFixed(1)}%`;
+
+    const vramRow = $("hwPopVramRow");
+    if (vramRow) {
+      if (t.gpu_available) {
+        vramRow.style.display = "flex";
+        const vPct = Math.max(0, Math.min(100, Number(t.vram_percent || 0)));
+        if ($("hwPopVramTitle")) {
+          $("hwPopVramTitle").textContent = t.gpu_unified ? "Bộ nhớ hợp nhất GPU" : "VRAM GPU";
+        }
+        if ($("hwPopVramVal")) {
+          if (t.gpu_unified) {
+            $("hwPopVramVal").textContent = `${formatMemLong(t.ram_used_mb)} / ${formatMemLong(t.ram_total_mb)}`;
+          } else if (typeof t.vram_used_mb === "number" && typeof t.vram_total_mb === "number") {
+            $("hwPopVramVal").textContent = `${formatMemLong(t.vram_used_mb)} / ${formatMemLong(t.vram_total_mb)} (${Math.round(vPct)}%)`;
+          } else {
+            $("hwPopVramVal").textContent = `${Math.round(vPct)}%`;
+          }
+        }
+        if ($("hwPopVramBar")) $("hwPopVramBar").style.width = `${vPct.toFixed(1)}%`;
+        if ($("hwPopGpuName")) {
+          const util = typeof t.gpu_util_percent === "number" ? ` · GPU ${Math.round(t.gpu_util_percent)}%` : "";
+          $("hwPopGpuName").textContent = `${t.gpu_name || "GPU"}${util}`;
+        }
+      } else {
+        vramRow.style.display = "none";
+      }
+    }
+
+    const cpuRow = $("hwPopCpuRow");
+    if (cpuRow) {
+      const hasCpu = typeof t.cpu_percent === "number";
+      const cPct = hasCpu ? Math.max(0, Math.min(100, t.cpu_percent)) : 0;
+      if ($("hwPopCpuVal")) {
+        $("hwPopCpuVal").textContent = hasCpu
+          ? `${Math.round(cPct)}% · ${t.cpu_cores || 4} luồng`
+          : `${t.cpu_cores || 4} luồng`;
+      }
+      if ($("hwPopCpuBar")) $("hwPopCpuBar").style.width = `${cPct.toFixed(1)}%`;
+    }
+  }
+
+  function setHwPopoverOpen(open) {
+    state.hwPopoverOpen = !!open;
+    const pop = $("hwPopover");
+    const btn = $("hwMonitorBtn");
+    if (pop) pop.classList.toggle("open", state.hwPopoverOpen);
+    if (btn) btn.setAttribute("aria-expanded", state.hwPopoverOpen ? "true" : "false");
+    if (state.hwPopoverOpen) refreshTelemetry(true);
+  }
+
+  async function refreshTelemetry(force = false) {
+    if (document.hidden && !force) return;
+    try {
+      const url = force ? "/api/telemetry?force=1" : "/api/telemetry";
+      const resp = await apiFetch(url);
+      const data = await resp.json();
+      renderHardwareTelemetry(data);
+    } catch {}
+  }
+
+  function startTelemetryLoop() {
+    refreshTelemetry(true);
+    if (state.telemetryTimer) clearInterval(state.telemetryTimer);
+    state.telemetryTimer = setInterval(() => {
+      if (!document.hidden) refreshTelemetry(false);
+    }, 2000);
   }
 
   // Status, Hardware Recommendation & Settings
@@ -1978,12 +2182,42 @@
       }
     });
 
+    // Topbar hardware telemetry popover
+    if ($("hwMonitorBtn")) {
+      $("hwMonitorBtn").addEventListener("click", (e) => {
+        e.stopPropagation();
+        setHwPopoverOpen(!state.hwPopoverOpen);
+      });
+    }
+    if ($("hwReleaseBtn")) {
+      $("hwReleaseBtn").addEventListener("click", async () => {
+        try {
+          await apiFetch("/api/memory/release", { method: "POST" });
+          await refreshStatus();
+          await refreshTelemetry(true);
+          showToast("Đã giải phóng RAM & GPU.", "success");
+        } catch (e) {
+          showToast(e.message, "error");
+        }
+      });
+    }
+    document.addEventListener("click", (e) => {
+      if (state.hwPopoverOpen && !e.target.closest("#hwMonitorWrap")) {
+        setHwPopoverOpen(false);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && state.hwPopoverOpen) {
+        setHwPopoverOpen(false);
+      }
+    });
+
     // Frameless topbar drag + double-click maximize + custom window controls
     const headerEl = $("studioHeader");
     if (headerEl) {
       headerEl.addEventListener("mousedown", (e) => {
         if (e.button !== 0) return;
-        if (e.target.closest("button, a, input, select, textarea, label, [role='button']")) return;
+        if (e.target.closest("button, a, input, select, textarea, label, [role='button'], .hw-popover")) return;
         if (!window.__VIENEU_WINDOW_CHROME__) return;
         if (e.detail === 2) {
           postWindowCmd("win:toggle_maximize");
@@ -2102,6 +2336,7 @@
       try {
         await apiFetch("/api/memory/release", { method: "POST" });
         await refreshStatus();
+        await refreshTelemetry(true);
         showToast("Đã giải phóng RAM & GPU.", "success");
       } catch (e) {
         showToast(e.message, "error");
@@ -2605,6 +2840,7 @@
   ensureSynthEvents();
   refreshStatus();
   refreshVoices();
+  startTelemetryLoop();
   setTimeout(() => checkForUpdates(true), 1200);
   startHeartbeat();
 })();

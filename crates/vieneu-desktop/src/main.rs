@@ -8,6 +8,7 @@
 
 mod backend;
 mod cuda_runtime;
+mod telemetry;
 mod updater;
 
 use std::{

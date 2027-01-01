@@ -358,6 +358,7 @@ pub struct DesktopState {
     pub tx: mpsc::Sender<EngineCmd>,
     pub downloads: Arc<DownloadManager>,
     pub synth_tracker: Arc<SynthTracker>,
+    pub telemetry: Arc<crate::telemetry::HardwareMonitor>,
     pub heartbeat: Arc<HeartbeatTracker>,
 }
 
@@ -401,6 +402,7 @@ impl DesktopState {
             tx,
             downloads: Arc::new(DownloadManager::new()),
             synth_tracker: Arc::new(SynthTracker::new()),
+            telemetry: Arc::new(crate::telemetry::HardwareMonitor::new()),
             heartbeat: Arc::new(HeartbeatTracker::new()),
         };
         (state, meta)
@@ -2254,6 +2256,7 @@ async fn handle_favicon() -> Response {
 pub fn build_router(state: DesktopState) -> Router {
     let api = Router::new()
         .route("/status", get(handle_status))
+        .route("/telemetry", get(handle_telemetry))
         .route("/settings", post(handle_settings))
         .route("/memory/release", post(handle_memory_release))
         .route("/synthesize", post(handle_synthesize))
@@ -2302,6 +2305,42 @@ pub fn build_router(state: DesktopState) -> Router {
 
 async fn handle_status(State(state): State<DesktopState>) -> Response {
     Json(build_status_json(&state)).into_response()
+}
+
+#[derive(Deserialize, Default)]
+struct TelemetryQuery {
+    #[serde(default)]
+    force: Option<String>,
+}
+
+async fn handle_telemetry(
+    State(state): State<DesktopState>,
+    Query(q): Query<TelemetryQuery>,
+) -> Response {
+    let (want_cuda, backend_label, model_loaded) = {
+        let m = state.read_meta();
+        (
+            m.want_cuda,
+            m.backend_label.clone(),
+            m.model_loaded.load(Ordering::Acquire),
+        )
+    };
+    let force = q
+        .force
+        .as_deref()
+        .is_some_and(|v| matches!(v, "1" | "true" | "yes"));
+    let mon = state.telemetry.clone();
+    match tokio::task::spawn_blocking(move || {
+        mon.sample(want_cuda, &backend_label, model_loaded, force)
+    })
+    .await
+    {
+        Ok(snap) => Json(snap).into_response(),
+        Err(_) => err_json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Không đọc được thông số phần cứng.",
+        ),
+    }
 }
 
 #[derive(Deserialize, Default)]
