@@ -2030,4 +2030,205 @@ input[type="range"].slider::-moz-range-thumb {
   .topbar-dl-label { display: none; }
 }
 
+/* ============================================================================
+   Realtime Synthesis Progress Button + Overlaid Cancel Pill
+   ============================================================================ */
+
+.synth-btn-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.synth-main-btn {
+  position: relative;
+  overflow: hidden;
+  min-width: 146px;
+  justify-content: center;
+  transition:
+    min-width 0.28s var(--ease-out),
+    padding 0.28s var(--ease-out),
+    background-color 0.22s var(--ease-out),
+    border-color 0.22s var(--ease-out),
+    color 0.22s var(--ease-out),
+    box-shadow 0.22s var(--ease-out),
+    transform 0.16s var(--ease-spring);
+}
+
+.synth-btn-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  opacity: 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    90deg,
+    hsla(28, 92%, 54%, 0.26) 0%,
+    hsla(36, 98%, 62%, 0.44) 50%,
+    hsla(28, 92%, 54%, 0.26) 100%
+  );
+  background-size: 200% 100%;
+  border-right: 1px solid hsla(36, 98%, 72%, 0.48);
+  transition: width 0.2s var(--ease-out), opacity 0.2s ease;
+}
+
+.synth-btn-fill::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--accent);
+}
+
+[data-theme="light"] .synth-btn-fill {
+  background-image: linear-gradient(
+    90deg,
+    hsla(28, 90%, 50%, 0.18) 0%,
+    hsla(34, 96%, 56%, 0.32) 50%,
+    hsla(28, 90%, 50%, 0.18) 100%
+  );
+  border-right-color: hsla(28, 90%, 48%, 0.42);
+}
+
+.synth-btn-content {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.synth-btn-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.synth-btn-pct {
+  display: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  flex-shrink: 0;
+  letter-spacing: -0.01em;
+}
+
+.synth-btn-group.is-busy .synth-main-btn,
+.synth-btn-group.is-busy .synth-main-btn:disabled {
+  min-width: 256px;
+  justify-content: flex-start;
+  padding-left: 14px;
+  padding-right: 84px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid hsla(28, 92%, 56%, 0.44);
+  box-shadow: inset 0 1px 0 hsla(255, 255%, 255%, 0.04);
+  opacity: 1;
+  cursor: default;
+  transform: none;
+}
+
+[data-theme="light"] .synth-btn-group.is-busy .synth-main-btn,
+[data-theme="light"] .synth-btn-group.is-busy .synth-main-btn:disabled {
+  background: var(--bg-surface);
+  border-color: hsla(28, 86%, 46%, 0.42);
+}
+
+.synth-btn-group.is-busy .synth-btn-fill {
+  opacity: 1;
+  animation: progressShimmer 1.5s linear infinite;
+}
+
+.synth-btn-group.is-busy .synth-btn-pct {
+  display: inline-block;
+}
+
+.synth-btn-group.is-busy #synthBtnIcon {
+  color: var(--accent);
+}
+
+.synth-btn-group.is-cancelling .synth-btn-fill {
+  background-image: none;
+  background: hsla(4, 78%, 58%, 0.2);
+  border-right-color: hsla(4, 78%, 62%, 0.5);
+  animation: none;
+}
+
+.synth-btn-group.is-cancelling .synth-btn-fill::after {
+  background: var(--danger);
+}
+
+.synth-btn-group.is-cancelling .synth-btn-pct,
+.synth-btn-group.is-cancelling #synthBtnIcon {
+  color: var(--danger);
+}
+
+.synth-cancel-overlay {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  bottom: 5px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 10px;
+  border-radius: calc(var(--radius-md) - 3px);
+  border: 1px solid hsla(4, 78%, 62%, 0.42);
+  background: hsla(22, 12%, 11%, 0.78);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(6px) scale(0.92);
+  transition:
+    opacity 0.18s var(--ease-out),
+    transform 0.22s var(--ease-spring),
+    background-color 0.16s var(--ease-out),
+    border-color 0.16s var(--ease-out),
+    color 0.16s var(--ease-out);
+}
+
+[data-theme="light"] .synth-cancel-overlay {
+  background: hsla(0, 0%, 100%, 0.9);
+  border-color: hsla(4, 72%, 52%, 0.36);
+}
+
+.synth-cancel-overlay svg {
+  width: 13px;
+  height: 13px;
+}
+
+.synth-btn-group.is-busy .synth-cancel-overlay {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0) scale(1);
+}
+
+.synth-cancel-overlay:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.synth-cancel-overlay:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.synth-cancel-overlay:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+
 

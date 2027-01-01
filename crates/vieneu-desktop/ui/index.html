@@ -152,10 +152,20 @@
                   <span data-icon="eye" data-icon-class="icon-sm"></span>
                   <span>Xem ngắt câu</span>
                 </button>
-                <button type="button" class="btn btn-primary btn-lg" id="synthesizeBtn">
-                  <span id="synthBtnIcon" data-icon="play" data-icon-class="icon-sm"></span>
-                  <span id="synthBtnLabel">Đọc ngay</span>
-                </button>
+                <div class="synth-btn-group" id="synthBtnGroup">
+                  <button type="button" class="btn btn-primary btn-lg synth-main-btn" id="synthesizeBtn">
+                    <span class="synth-btn-fill" id="synthBtnFill" aria-hidden="true"></span>
+                    <span class="synth-btn-content">
+                      <span id="synthBtnIcon" data-icon="play" data-icon-class="icon-sm"></span>
+                      <span id="synthBtnLabel" class="synth-btn-label">Đọc ngay</span>
+                      <span id="synthBtnPct" class="synth-btn-pct">0%</span>
+                    </span>
+                  </button>
+                  <button type="button" class="synth-cancel-overlay" id="cancelSynthBtn" title="Huỷ tạo giọng" aria-label="Huỷ tạo giọng">
+                    <span id="cancelSynthIcon" data-icon="close" data-icon-class="icon-sm"></span>
+                    <span id="cancelSynthLabel">Huỷ</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>

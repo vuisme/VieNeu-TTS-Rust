@@ -82,6 +82,11 @@
     windowMaximized: false,
     audioCtx: null,
     synthBusy: false,
+    synthEvents: null,
+    synthJobId: null,
+    synthAbort: null,
+    synthCancelling: false,
+    synthPct: 0,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -707,14 +712,143 @@
     $("estDuration").textContent = `~${estSec} giây`;
   }
 
+  function ensureSynthEvents() {
+    if (window.__VIENEU_PREVIEW_ADAPTER__ || state.synthEvents) return;
+    try {
+      const es = new EventSource(apiUrl("/api/synthesize/events"));
+      es.onmessage = (ev) => {
+        try {
+          const snap = JSON.parse(ev.data);
+          renderSynthButtonProgress(snap);
+        } catch {}
+      };
+      es.onerror = () => {
+        try {
+          es.close();
+        } catch {}
+        state.synthEvents = null;
+        if (state.synthBusy) {
+          setTimeout(ensureSynthEvents, 1200);
+        }
+      };
+      state.synthEvents = es;
+    } catch {}
+  }
+
+  function renderSynthButtonProgress(snapOrPct, stageOverride) {
+    if (!state.synthBusy) return;
+    let pct = state.synthPct;
+    let stage = "";
+    let snapState = "running";
+    if (typeof snapOrPct === "object" && snapOrPct !== null) {
+      if (snapOrPct.job_id && state.synthJobId && snapOrPct.job_id !== state.synthJobId) {
+        return;
+      }
+      snapState = snapOrPct.state || "running";
+      if (typeof snapOrPct.percent === "number" && Number.isFinite(snapOrPct.percent)) {
+        pct = snapOrPct.percent;
+      }
+      stage = snapOrPct.stage || "";
+    } else if (typeof snapOrPct === "number" && Number.isFinite(snapOrPct)) {
+      pct = snapOrPct;
+      stage = stageOverride || "";
+    }
+
+    if (snapState === "cancelled" || state.synthCancelling) {
+      const grp = $("synthBtnGroup");
+      if (grp) grp.classList.add("is-cancelling");
+      $("synthBtnLabel").textContent = "Đang huỷ…";
+      return;
+    }
+
+    const clamped = Math.max(state.synthPct, Math.max(0, Math.min(100, pct)));
+    state.synthPct = clamped;
+    const fill = $("synthBtnFill");
+    if (fill) fill.style.width = `${clamped.toFixed(1)}%`;
+    const pctEl = $("synthBtnPct");
+    if (pctEl) pctEl.textContent = `${Math.round(clamped)}%`;
+    if (stage) {
+      $("synthBtnLabel").textContent = stage;
+    }
+  }
+
+  function resetSynthButtonUI() {
+    state.synthBusy = false;
+    state.synthJobId = null;
+    state.synthAbort = null;
+    state.synthCancelling = false;
+    state.synthPct = 0;
+    const grp = $("synthBtnGroup");
+    if (grp) grp.classList.remove("is-busy", "is-cancelling");
+    $("synthesizeBtn").disabled = false;
+    $("synthBtnIcon").innerHTML = icon("play", "icon-sm");
+    $("synthBtnLabel").textContent = "Đọc ngay";
+    const pctEl = $("synthBtnPct");
+    if (pctEl) pctEl.textContent = "0%";
+    const fill = $("synthBtnFill");
+    if (fill) fill.style.width = "0%";
+    const cancelBtn = $("cancelSynthBtn");
+    if (cancelBtn) cancelBtn.disabled = false;
+    const cancelLabel = $("cancelSynthLabel");
+    if (cancelLabel) cancelLabel.textContent = "Huỷ";
+  }
+
+  async function cancelActiveSynth() {
+    if (!state.synthBusy || state.synthCancelling) return;
+    state.synthCancelling = true;
+    const jobId = state.synthJobId;
+    const grp = $("synthBtnGroup");
+    if (grp) grp.classList.add("is-cancelling");
+    const cancelBtn = $("cancelSynthBtn");
+    if (cancelBtn) cancelBtn.disabled = true;
+    const cancelLabel = $("cancelSynthLabel");
+    if (cancelLabel) cancelLabel.textContent = "Đang huỷ…";
+    $("synthBtnLabel").textContent = "Đang huỷ…";
+
+    try {
+      await apiFetch("/api/synthesize/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: jobId }),
+      });
+    } catch {}
+
+    if (state.synthAbort) {
+      try {
+        state.synthAbort.abort();
+      } catch {}
+    }
+  }
+
   async function synthesizeMain() {
     if (state.synthBusy) return;
     const text = $("ttsTextInput").value.trim();
     if (!text) return showToast("Hãy nhập văn bản trước.", "error");
+
+    const jobId = `synth-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const controller = new AbortController();
     state.synthBusy = true;
+    state.synthJobId = jobId;
+    state.synthAbort = controller;
+    state.synthCancelling = false;
+    state.synthPct = 4;
+
+    ensureSynthEvents();
+
+    const grp = $("synthBtnGroup");
+    if (grp) grp.classList.add("is-busy");
     $("synthesizeBtn").disabled = true;
+    const cancelBtn = $("cancelSynthBtn");
+    if (cancelBtn) cancelBtn.disabled = false;
+    const cancelLabel = $("cancelSynthLabel");
+    if (cancelLabel) cancelLabel.textContent = "Huỷ";
     $("synthBtnIcon").innerHTML = icon("spinner", "icon-sm");
-    $("synthBtnLabel").textContent = "Đang đọc…";
+    $("synthBtnLabel").textContent = "Đang chuẩn bị…";
+    const pctEl = $("synthBtnPct");
+    if (pctEl) pctEl.textContent = "4%";
+    const fill = $("synthBtnFill");
+    if (fill) fill.style.width = "4%";
+
     try {
       const format = $("formatSelect").value || "wav";
       const seedRaw = $("seedInput").value.trim();
@@ -737,13 +871,21 @@
         nano_cfg: Number($("nanoCfgInput").value || 1.5),
         nano_sway: Number($("nanoSwayInput").value || -1.0),
         seed: seedRaw ? Number(seedRaw) : null,
+        job_id: jobId,
+        track_progress: true,
       };
       const resp = await apiFetch("/api/synthesize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
+      renderSynthButtonProgress(100, "Hoàn tất");
       const blob = await resp.blob();
+      if (state.synthCancelling) {
+        showToast("Đã huỷ tạo giọng.", "info");
+        return;
+      }
       const secs = resp.headers.get("x-audio-seconds") || "";
       const vObj = findVoiceById(state.selectedVoice);
       const voiceLabel = vObj ? vObj.name : state.selectedVoice;
@@ -769,12 +911,18 @@
       });
       refreshStatus();
     } catch (e) {
-      showToast(e.message, "error");
+      const wasCancelled =
+        state.synthCancelling ||
+        e?.name === "AbortError" ||
+        Boolean(e?.data?.cancelled) ||
+        Boolean(e?.data?.error?.cancelled);
+      if (wasCancelled) {
+        showToast("Đã huỷ tạo giọng.", "info");
+      } else {
+        showToast(e.message, "error");
+      }
     } finally {
-      state.synthBusy = false;
-      $("synthesizeBtn").disabled = false;
-      $("synthBtnIcon").innerHTML = icon("play", "icon-sm");
-      $("synthBtnLabel").textContent = "Đọc ngay";
+      resetSynthButtonUI();
     }
   }
 
@@ -2004,6 +2152,7 @@
       e.target.value = "";
     });
     $("synthesizeBtn").addEventListener("click", synthesizeMain);
+    $("cancelSynthBtn").addEventListener("click", cancelActiveSynth);
     $("inspectG2pBtn").addEventListener("click", inspectG2p);
     $("closeG2pBtn").addEventListener("click", () => ($("g2pPanel").style.display = "none"));
     $("clearHistoryBtn").addEventListener("click", () => {
@@ -2435,8 +2584,9 @@
     });
   }
 
-  // Expose download progress hook for offline preview adapter
+  // Expose progress hooks for offline preview adapter
   window.__VIENEU_RENDER_DL__ = renderDownloadProgress;
+  window.__VIENEU_RENDER_SYNTH__ = renderSynthButtonProgress;
   window.__VIENEU_REFRESH_ALL__ = () => {
     refreshStatus();
     refreshVoices();
@@ -2452,6 +2602,7 @@
   updateComposerStats();
   requestAnimationFrame(moveTabIndicator);
   ensureDownloadEvents();
+  ensureSynthEvents();
   refreshStatus();
   refreshVoices();
   setTimeout(() => checkForUpdates(true), 1200);

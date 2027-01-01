@@ -62,6 +62,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 const MAX_DOWNLOAD_LOGS: usize = 80;
 pub const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 20;
+const SYNTH_CANCELLED_ERR: &str = "__VIENEU_CANCELLED__";
 
 const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
@@ -219,6 +220,135 @@ impl HeartbeatTracker {
     }
 }
 
+#[derive(Clone, Serialize)]
+pub struct SynthProgressSnapshot {
+    pub job_id: String,
+    pub state: String,
+    pub percent: f64,
+    pub stage: String,
+    pub generated_secs: f64,
+}
+
+struct SynthTrackerInner {
+    snapshot: SynthProgressSnapshot,
+    cancel_flag: Option<Arc<AtomicBool>>,
+}
+
+pub struct SynthTracker {
+    inner: Mutex<SynthTrackerInner>,
+    events: broadcast::Sender<String>,
+}
+
+impl SynthTracker {
+    pub fn new() -> Self {
+        let (events, _) = broadcast::channel(128);
+        Self {
+            inner: Mutex::new(SynthTrackerInner {
+                snapshot: SynthProgressSnapshot {
+                    job_id: String::new(),
+                    state: "idle".to_string(),
+                    percent: 0.0,
+                    stage: String::new(),
+                    generated_secs: 0.0,
+                },
+                cancel_flag: None,
+            }),
+            events,
+        }
+    }
+
+    pub fn snapshot(&self) -> SynthProgressSnapshot {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .snapshot
+            .clone()
+    }
+
+    fn emit(&self, snap: &SynthProgressSnapshot) {
+        if let Ok(json_str) = serde_json::to_string(snap) {
+            let _ = self.events.send(json_str);
+        }
+    }
+
+    pub fn begin(&self, job_id: &str) -> Arc<AtomicBool> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(prev) = inner.cancel_flag.take() {
+            prev.store(true, Ordering::Release);
+        }
+        inner.cancel_flag = Some(cancel.clone());
+        inner.snapshot = SynthProgressSnapshot {
+            job_id: job_id.to_string(),
+            state: "loading".to_string(),
+            percent: 4.0,
+            stage: "Đang chuẩn bị…".to_string(),
+            generated_secs: 0.0,
+        };
+        let snap = inner.snapshot.clone();
+        drop(inner);
+        self.emit(&snap);
+        cancel
+    }
+
+    pub fn update(
+        &self,
+        job_id: &str,
+        state: &str,
+        percent: f64,
+        stage: &str,
+        generated_secs: f64,
+    ) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if inner.snapshot.job_id != job_id {
+            return;
+        }
+        if inner.snapshot.state == "cancelled" {
+            return;
+        }
+        inner.snapshot.state = state.to_string();
+        inner.snapshot.percent = percent.clamp(0.0, 100.0);
+        inner.snapshot.stage = stage.to_string();
+        inner.snapshot.generated_secs = generated_secs.max(0.0);
+        let snap = inner.snapshot.clone();
+        drop(inner);
+        self.emit(&snap);
+    }
+
+    pub fn finish(&self, job_id: &str, state: &str, percent: f64, stage: &str) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if inner.snapshot.job_id != job_id {
+            return;
+        }
+        inner.cancel_flag = None;
+        inner.snapshot.state = state.to_string();
+        inner.snapshot.percent = percent.clamp(0.0, 100.0);
+        inner.snapshot.stage = stage.to_string();
+        let snap = inner.snapshot.clone();
+        drop(inner);
+        self.emit(&snap);
+    }
+
+    pub fn cancel(&self, job_id: Option<&str>) -> bool {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(target_id) = job_id.map(str::trim).filter(|s| !s.is_empty())
+            && inner.snapshot.job_id != target_id
+        {
+            return false;
+        }
+        let Some(flag) = inner.cancel_flag.take() else {
+            return false;
+        };
+        flag.store(true, Ordering::Release);
+        inner.snapshot.state = "cancelled".to_string();
+        inner.snapshot.stage = "Đang huỷ…".to_string();
+        let snap = inner.snapshot.clone();
+        drop(inner);
+        self.emit(&snap);
+        true
+    }
+}
+
 #[derive(Clone)]
 pub struct DesktopState {
     pub session_token: String,
@@ -227,6 +357,7 @@ pub struct DesktopState {
     pub meta: Arc<RwLock<DesktopMeta>>,
     pub tx: mpsc::Sender<EngineCmd>,
     pub downloads: Arc<DownloadManager>,
+    pub synth_tracker: Arc<SynthTracker>,
     pub heartbeat: Arc<HeartbeatTracker>,
 }
 
@@ -269,6 +400,7 @@ impl DesktopState {
             meta: meta.clone(),
             tx,
             downloads: Arc::new(DownloadManager::new()),
+            synth_tracker: Arc::new(SynthTracker::new()),
             heartbeat: Arc::new(HeartbeatTracker::new()),
         };
         (state, meta)
@@ -421,6 +553,8 @@ pub enum EngineCmd {
         params: SynthParams,
         speed: f32,
         seed: Option<u64>,
+        cancel: Arc<AtomicBool>,
+        progress: Option<(Arc<SynthTracker>, String)>,
         reply: oneshot::Sender<Result<SpeechOutput, String>>,
     },
     G2p {
@@ -870,6 +1004,9 @@ pub fn spawn_engine_worker(
                             Err(e) => e,
                         }
                     };
+                    if first_err == SYNTH_CANCELLED_ERR {
+                        return Err(first_err);
+                    }
                     if !cfg.want_cuda {
                         return Err(first_err);
                     }
@@ -906,10 +1043,26 @@ pub fn spawn_engine_worker(
                                 params,
                                 speed,
                                 seed,
+                                cancel,
+                                progress,
                                 reply,
                             } => {
+                                if cancel.load(Ordering::Acquire) {
+                                    let _ = reply.send(Err(SYNTH_CANCELLED_ERR.to_string()));
+                                    continue;
+                                }
+                                if let Some((ref tracker, ref job_id)) = progress {
+                                    if slot.is_none() {
+                                        tracker.update(job_id, "loading", 8.0, "Đang nạp model…", 0.0);
+                                    } else {
+                                        tracker.update(job_id, "running", 10.0, "Đang chuẩn bị…", 0.0);
+                                    }
+                                }
                                 let is_nano = cfg.variant.is_nano_path(&cfg.home);
                                 let op = |eng: &mut VieNeuEngine| -> Result<SpeechOutput, String> {
+                                    if cancel.load(Ordering::Acquire) {
+                                        return Err(SYNTH_CANCELLED_ERR.to_string());
+                                    }
                                     let (speaker_emb, ref_codes, nano_style, raw_ref_emb, is_cloning) =
                                         if let Some(ref prof) = custom_profile {
                                             (
@@ -938,23 +1091,100 @@ pub fn spawn_engine_worker(
                                         };
                                     let sr = eng.sample_rate();
                                     let mut synth_params = params.clone();
-                                    if is_nano {
+                                    if is_nano || !is_cloning {
                                         synth_params.nano_speed = speed.clamp(0.5, 2.0);
                                     }
                                     let mut rng = make_rng(seed);
                                     let started = Instant::now();
-                                    let mut wav = eng.infer_text_with_voice_and_ref(
-                                        &text,
-                                        &speaker_emb,
-                                        ref_codes.as_deref(),
-                                        nano_style.as_deref(),
-                                        raw_ref_emb.as_deref(),
-                                        &synth_params,
-                                        is_cloning,
-                                        &mut rng,
-                                    )?;
-                                    if !is_nano && !is_unity_speed(speed) {
-                                        wav = time_stretch_wsola(&wav, sr, speed);
+                                    if let Some((ref tracker, ref job_id)) = progress {
+                                        tracker.update(job_id, "running", 12.0, "Đang tạo giọng…", 0.0);
+                                    }
+                                    let mut wav = if !is_cloning {
+                                        let words = text.split_whitespace().count().max(3) as f64;
+                                        let est_samples = ((words / 3.2) * sr as f64
+                                            / speed.clamp(0.5, 2.0) as f64)
+                                            .max(sr as f64 * 1.4);
+                                        let mut collected = Vec::<f32>::new();
+                                        let mut last_emit = Instant::now()
+                                            .checked_sub(Duration::from_millis(200))
+                                            .unwrap_or_else(Instant::now);
+                                        eng.infer_stream_text_with_voice(
+                                            &text,
+                                            &speaker_emb,
+                                            ref_codes.as_deref(),
+                                            nano_style.as_deref(),
+                                            &synth_params,
+                                            &mut rng,
+                                            |sub| {
+                                                if cancel.load(Ordering::Acquire) {
+                                                    return Err(SYNTH_CANCELLED_ERR.to_string());
+                                                }
+                                                collected.extend_from_slice(sub);
+                                                if let Some((ref tracker, ref job_id)) = progress
+                                                    && last_emit.elapsed() >= Duration::from_millis(90)
+                                                {
+                                                    let ratio =
+                                                        (collected.len() as f64 / est_samples).max(0.0);
+                                                    let shaped = if ratio <= 0.75 {
+                                                        ratio
+                                                    } else {
+                                                        0.75 + 0.25
+                                                            * (1.0 - (-(ratio - 0.75) * 1.8).exp())
+                                                    };
+                                                    let pct = (12.0 + shaped * 82.0).clamp(12.0, 94.0);
+                                                    let gen_secs =
+                                                        collected.len() as f64 / sr.max(1) as f64;
+                                                    tracker.update(
+                                                        job_id,
+                                                        "running",
+                                                        pct,
+                                                        "Đang tạo giọng…",
+                                                        gen_secs,
+                                                    );
+                                                    last_emit = Instant::now();
+                                                }
+                                                Ok(())
+                                            },
+                                        )?;
+                                        collected
+                                    } else {
+                                        let mut cloned_wav = eng
+                                            .infer_text_with_voice_and_ref_cancellable(
+                                                &text,
+                                                &speaker_emb,
+                                                ref_codes.as_deref(),
+                                                nano_style.as_deref(),
+                                                raw_ref_emb.as_deref(),
+                                                &synth_params,
+                                                true,
+                                                &mut rng,
+                                                &cancel,
+                                                |done, total| {
+                                                    if let Some((ref tracker, ref job_id)) = progress
+                                                    {
+                                                        let pct = 12.0
+                                                            + (done as f64 / total.max(1) as f64)
+                                                                * 80.0;
+                                                        tracker.update(
+                                                            job_id,
+                                                            "running",
+                                                            pct.clamp(12.0, 92.0),
+                                                            &format!(
+                                                                "Đang tạo đoạn {done}/{total}…"
+                                                            ),
+                                                            0.0,
+                                                        );
+                                                    }
+                                                },
+                                            )?;
+                                        if !is_nano && !is_unity_speed(speed) {
+                                            cloned_wav =
+                                                time_stretch_wsola(&cloned_wav, sr, speed);
+                                        }
+                                        cloned_wav
+                                    };
+                                    if cancel.load(Ordering::Acquire) {
+                                        return Err(SYNTH_CANCELLED_ERR.to_string());
                                     }
                                     let synth_ms = started.elapsed().as_millis() as u64;
                                     normalize_peak(&mut wav);
@@ -2027,6 +2257,8 @@ pub fn build_router(state: DesktopState) -> Router {
         .route("/settings", post(handle_settings))
         .route("/memory/release", post(handle_memory_release))
         .route("/synthesize", post(handle_synthesize))
+        .route("/synthesize/events", get(handle_synthesize_events))
+        .route("/synthesize/cancel", post(handle_synthesize_cancel))
         .route("/g2p", post(handle_g2p))
         .route("/voices", get(handle_voices_list))
         .route("/voices/import", post(handle_voice_import))
@@ -2235,6 +2467,10 @@ struct SynthesizeRequest {
     nano_steps: Option<usize>,
     nano_cfg: Option<f32>,
     nano_sway: Option<f32>,
+    #[serde(default)]
+    job_id: Option<String>,
+    #[serde(default)]
+    track_progress: Option<bool>,
 }
 
 fn default_wav() -> String {
@@ -2288,6 +2524,43 @@ fn build_synth_params_from_request(req: &SynthesizeRequest) -> (SynthParams, f32
     (params, speed, seed)
 }
 
+struct CancelOnDrop {
+    cancel: Arc<AtomicBool>,
+    tracker: Option<(Arc<SynthTracker>, String)>,
+    armed: bool,
+}
+
+impl CancelOnDrop {
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        if self.armed {
+            self.cancel.store(true, Ordering::Release);
+            if let Some((ref tracker, ref job_id)) = self.tracker {
+                tracker.finish(job_id, "cancelled", 0.0, "Đã huỷ");
+            }
+        }
+    }
+}
+
+fn cancelled_json() -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(json!({
+            "cancelled": true,
+            "error": {
+                "message": "Đã huỷ tạo giọng.",
+                "cancelled": true,
+            }
+        })),
+    )
+        .into_response()
+}
+
 async fn handle_synthesize(
     State(state): State<DesktopState>,
     Json(req): Json<SynthesizeRequest>,
@@ -2305,6 +2578,33 @@ async fn handle_synthesize(
     let custom_profile = load_saved_voice(&state.home, &voice);
     let (params, speed, seed) = build_synth_params_from_request(&req);
 
+    let track = req.track_progress.unwrap_or(false);
+    let tracked_job_id = if track {
+        Some(
+            req.job_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("synth-{}", uuid::Uuid::new_v4())),
+        )
+    } else {
+        None
+    };
+
+    let (cancel, progress_handle) = if let Some(ref jid) = tracked_job_id {
+        let flag = state.synth_tracker.begin(jid);
+        (flag, Some((state.synth_tracker.clone(), jid.clone())))
+    } else {
+        (Arc::new(AtomicBool::new(false)), None)
+    };
+
+    let mut drop_guard = CancelOnDrop {
+        cancel: cancel.clone(),
+        tracker: progress_handle.clone(),
+        armed: true,
+    };
+
     let (rtx, rrx) = oneshot::channel();
     if state
         .tx
@@ -2315,19 +2615,65 @@ async fn handle_synthesize(
             params,
             speed,
             seed,
+            cancel: cancel.clone(),
+            progress: progress_handle.clone(),
             reply: rtx,
         })
         .await
         .is_err()
     {
+        if let Some(ref jid) = tracked_job_id {
+            state
+                .synth_tracker
+                .finish(jid, "failed", 0.0, "Engine đang dừng.");
+        }
+        drop_guard.disarm();
         return err_json(StatusCode::SERVICE_UNAVAILABLE, "Engine đang dừng.");
     }
 
     let out = match rrx.await {
         Ok(Ok(o)) => o,
-        Ok(Err(e)) => return err_json(StatusCode::BAD_REQUEST, e),
-        Err(_) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, "Quá trình tổng hợp bị gián đoạn."),
+        Ok(Err(e)) if e == SYNTH_CANCELLED_ERR || cancel.load(Ordering::Acquire) => {
+            if let Some(ref jid) = tracked_job_id {
+                state.synth_tracker.finish(jid, "cancelled", 0.0, "Đã huỷ");
+            }
+            drop_guard.disarm();
+            return cancelled_json();
+        }
+        Ok(Err(e)) => {
+            if let Some(ref jid) = tracked_job_id {
+                state.synth_tracker.finish(jid, "failed", 0.0, &e);
+            }
+            drop_guard.disarm();
+            return err_json(StatusCode::BAD_REQUEST, e);
+        }
+        Err(_) => {
+            if let Some(ref jid) = tracked_job_id {
+                state
+                    .synth_tracker
+                    .finish(jid, "failed", 0.0, "Quá trình tổng hợp bị gián đoạn.");
+            }
+            drop_guard.disarm();
+            return err_json(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Quá trình tổng hợp bị gián đoạn.",
+            );
+        }
     };
+
+    if cancel.load(Ordering::Acquire) {
+        if let Some(ref jid) = tracked_job_id {
+            state.synth_tracker.finish(jid, "cancelled", 0.0, "Đã huỷ");
+        }
+        drop_guard.disarm();
+        return cancelled_json();
+    }
+
+    if let Some(ref jid) = tracked_job_id {
+        state
+            .synth_tracker
+            .update(jid, "encoding", 96.0, "Đang hoàn tất…", out.seconds);
+    }
 
     let home = state.home.clone();
     let encoded = tokio::task::spawn_blocking(move || {
@@ -2344,8 +2690,20 @@ async fn handle_synthesize(
     })
     .await;
 
+    if cancel.load(Ordering::Acquire) {
+        if let Some(ref jid) = tracked_job_id {
+            state.synth_tracker.finish(jid, "cancelled", 0.0, "Đã huỷ");
+        }
+        drop_guard.disarm();
+        return cancelled_json();
+    }
+
     match encoded {
         Ok(Ok((bytes, mime, sr, synth_ms, seconds, rtf))) => {
+            if let Some(ref jid) = tracked_job_id {
+                state.synth_tracker.finish(jid, "completed", 100.0, "Hoàn tất");
+            }
+            drop_guard.disarm();
             let mut resp = Response::builder()
                 .status(StatusCode::OK)
                 .header(header::CONTENT_TYPE, mime)
@@ -2366,9 +2724,61 @@ async fn handle_synthesize(
             }
             resp
         }
-        Ok(Err(e)) => err_json(StatusCode::BAD_REQUEST, e),
-        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, format!("Lỗi xuất âm thanh: {e}")),
+        Ok(Err(e)) => {
+            if let Some(ref jid) = tracked_job_id {
+                state.synth_tracker.finish(jid, "failed", 0.0, &e);
+            }
+            drop_guard.disarm();
+            err_json(StatusCode::BAD_REQUEST, e)
+        }
+        Err(e) => {
+            let msg = format!("Lỗi xuất âm thanh: {e}");
+            if let Some(ref jid) = tracked_job_id {
+                state.synth_tracker.finish(jid, "failed", 0.0, &msg);
+            }
+            drop_guard.disarm();
+            err_json(StatusCode::INTERNAL_SERVER_ERROR, msg)
+        }
     }
+}
+
+async fn handle_synthesize_events(
+    State(state): State<DesktopState>,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let rx = state.synth_tracker.events.subscribe();
+    let initial = serde_json::to_string(&state.synth_tracker.snapshot()).unwrap_or_default();
+    let s = stream::unfold((Some(initial), rx), |(first, mut rx)| async move {
+        if let Some(init) = first {
+            return Some((Ok(Event::default().data(init)), (None, rx)));
+        }
+        loop {
+            match rx.recv().await {
+                Ok(msg) => return Some((Ok(Event::default().data(msg)), (None, rx))),
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    });
+    Sse::new(s).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+}
+
+#[derive(Deserialize, Default)]
+struct CancelSynthesizeRequest {
+    #[serde(default)]
+    job_id: Option<String>,
+}
+
+async fn handle_synthesize_cancel(
+    State(state): State<DesktopState>,
+    body: Option<Json<CancelSynthesizeRequest>>,
+) -> Response {
+    let job_id = body.and_then(|Json(req)| req.job_id);
+    let cancelled = state.synth_tracker.cancel(job_id.as_deref());
+    Json(json!({
+        "cancelled": cancelled,
+        "synth": state.synth_tracker.snapshot(),
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize)]
@@ -4338,5 +4748,53 @@ mod tests {
         );
         assert!(normalize_hf_repo_input("invalid_repo").is_err());
         assert!(normalize_hf_repo_input("owner/../escape").is_err());
+    }
+
+    #[tokio::test]
+    async fn test_synthesize_cancel_endpoint_and_tracker() {
+        let (state, root, _dl) = make_test_state();
+        let flag = state.synth_tracker.begin("job-42");
+        state
+            .synth_tracker
+            .update("job-42", "running", 45.0, "Đang tạo giọng…", 1.8);
+        assert!(!flag.load(Ordering::Acquire));
+
+        let app = build_router(state.clone());
+
+        // Mismatched job_id should not cancel the active job
+        let miss = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/synthesize/cancel")
+                    .header("x-vieneu-session", "test-token-123")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({ "job_id": "other-job" }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(miss.status(), StatusCode::OK);
+        assert!(!flag.load(Ordering::Acquire));
+
+        // Matching job_id cancels immediately and sets tracker snapshot state
+        let hit = app
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/synthesize/cancel")
+                    .header("x-vieneu-session", "test-token-123")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({ "job_id": "job-42" }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(hit.status(), StatusCode::OK);
+        assert!(flag.load(Ordering::Acquire));
+        assert_eq!(state.synth_tracker.snapshot().state, "cancelled");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

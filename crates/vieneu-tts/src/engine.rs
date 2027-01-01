@@ -6075,6 +6075,148 @@ impl VieNeuEngine {
         Ok(join_audio_chunks_with_secs(&wavs, sr, &gap_secs))
     }
 
+    /// Like [`Self::infer_text_with_voice_and_ref`], but checks `cancel` before each
+    /// planned chunk and invokes `on_progress(completed_chunks, total_chunks)` in real time.
+    #[allow(clippy::too_many_arguments)]
+    pub fn infer_text_with_voice_and_ref_cancellable<F>(
+        &mut self,
+        text: &str,
+        speaker_emb: &[f32],
+        ref_codes: Option<&[Vec<i64>]>,
+        nano_style: Option<&[Vec<f32>]>,
+        raw_ref_emb: Option<&[f32]>,
+        params: &SynthParams,
+        is_cloning: bool,
+        rng: &mut StdRng,
+        cancel: &std::sync::atomic::AtomicBool,
+        mut on_progress: F,
+    ) -> Result<Vec<f32>, String>
+    where
+        F: FnMut(usize, usize),
+    {
+        if cancel.load(std::sync::atomic::Ordering::Acquire) {
+            return Err("__VIENEU_CANCELLED__".to_string());
+        }
+        self.note_unsteered_knobs(params);
+        self.rerank_target = None;
+        let voice_base_style = self.resolve_turbo_voice_style(speaker_emb);
+        let planned = crate::prosody::plan_prosody_chunks(
+            &self.g2p,
+            text,
+            params.max_chars,
+            voice_base_style,
+            params.prosody_mode,
+            params.style_override,
+            params.emotion_override,
+            self.steer_strength(params),
+        );
+        if planned.is_empty() {
+            return Ok(Vec::new());
+        }
+        let total_chunks = planned.len();
+        on_progress(0, total_chunks);
+
+        let resolved_em_ref = if let Some(ref er) = params.emotion_ref {
+            Some(self.resolve_emotion_reference(
+                er,
+                params.denoise,
+                params.emotion_ref_allow_paths,
+            )?)
+        } else {
+            None
+        };
+        let ref_codes: Option<&[Vec<i64>]> = resolved_em_ref
+            .as_ref()
+            .and_then(|r| r.codes.as_deref())
+            .or(ref_codes);
+        let nano_style: Option<&[Vec<f32>]> = resolved_em_ref
+            .as_ref()
+            .and_then(|r| r.nano_style.as_deref())
+            .or(nano_style);
+        let voice_emb = self.emotion_voice_emb(speaker_emb, resolved_em_ref.as_ref(), params);
+        let sr = self.sample_rate;
+        let base_speed = params.nano_speed.clamp(0.5, 2.0);
+        let pause_scale = if crate::wsola::is_unity_speed(base_speed) {
+            1.0f64
+        } else {
+            1.0 / (base_speed as f64)
+        };
+        let gap_secs: Vec<f64> = planned
+            .iter()
+            .map(|pc| pc.post_gap_secs * pause_scale)
+            .collect();
+
+        if matches!(self.core, EngineCore::OnnxNano { .. }) {
+            let owned_style = match nano_style {
+                Some(s) => s.to_vec(),
+                None => self.resolve_nano_style_fallback(speaker_emb)?,
+            };
+            let mut wavs = Vec::with_capacity(total_chunks);
+            for (idx, pc) in planned.iter().enumerate() {
+                if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                    return Err("__VIENEU_CANCELLED__".to_string());
+                }
+                let ph = phonemize_text_with_emotions(&self.g2p, &pc.text);
+                let chunk_speed = (base_speed * pc.tempo_mul).clamp(0.5, 2.0);
+                let raw_nano = match &mut self.core {
+                    EngineCore::OnnxNano { nano } => nano.infer_chunk(
+                        &ph,
+                        speaker_emb,
+                        &owned_style,
+                        params.nano_steps,
+                        params.nano_cfg,
+                        params.nano_sway,
+                        chunk_speed,
+                        rng,
+                    )?,
+                    _ => unreachable!(),
+                };
+                let mut w = crate::prosody::varispeed_sinc(&raw_nano, pc.varispeed);
+                crate::prosody::apply_acoustic_profile(&mut w, sr, pc.acoustic);
+                wavs.push(w);
+                on_progress(idx + 1, total_chunks);
+            }
+            return Ok(join_audio_chunks_with_secs(&wavs, sr, &gap_secs));
+        }
+
+        let mut wavs = Vec::with_capacity(total_chunks);
+        for (idx, pc) in planned.iter().enumerate() {
+            if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                return Err("__VIENEU_CANCELLED__".to_string());
+            }
+            let ph = phonemize_text_with_emotions(&self.g2p, &pc.text);
+            let mut chunk_params = params.clone();
+            chunk_params.temperature = (params.temperature + pc.temp_delta).clamp(0.0, 1.5);
+            let chunk_emb = crate::emotion_steer::steer_speaker_emb(
+                &voice_emb,
+                pc.emotion,
+                params.emotion_strength,
+            );
+            let moved = matches!(voice_emb, std::borrow::Cow::Owned(_))
+                || matches!(chunk_emb, std::borrow::Cow::Owned(_));
+            self.rerank_target = moved.then(|| chunk_emb.to_vec());
+            let chunk_result = self.infer_phoneme_chunk_with_style(
+                &ph,
+                &chunk_emb,
+                ref_codes,
+                raw_ref_emb,
+                Some(pc.style_weights),
+                &chunk_params,
+                is_cloning,
+                rng,
+            );
+            self.rerank_target = None;
+            let raw_w = chunk_result?;
+            let var_w = crate::prosody::varispeed_sinc(&raw_w, pc.varispeed);
+            let chunk_speed = (base_speed * pc.tempo_mul).clamp(0.5, 2.0);
+            let mut w = crate::wsola::time_stretch_wsola(&var_w, sr, chunk_speed);
+            crate::prosody::apply_acoustic_profile(&mut w, sr, pc.acoustic);
+            wavs.push(w);
+            on_progress(idx + 1, total_chunks);
+        }
+        Ok(join_audio_chunks_with_secs(&wavs, sr, &gap_secs))
+    }
+
     /// Low-latency native streaming synthesis (Pure-Rust Candle `MossStreamSession`,
     /// ONNX `decode_step`, or chunk-level streaming on `v3-Nano`).
     pub fn infer_stream_text<F>(
