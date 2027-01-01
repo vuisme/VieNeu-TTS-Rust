@@ -1911,23 +1911,27 @@
   }
 
   function formatDownloadShortName(target) {
-    switch (String(target || "")) {
+    const raw = String(target || "");
+    if (raw.startsWith("custom:")) {
+      return `HuggingFace · ${raw.slice("custom:".length).replace(/--/g, "/")}`;
+    }
+    switch (raw) {
       case "base":
-        return "Bản Chuẩn";
+        return "Bản Chuẩn (v3-Turbo Base)";
       case "q8":
-        return "Bản Gọn nhẹ";
+        return "Bản Gọn nhẹ (v3-Turbo Q8)";
       case "nano":
-        return "Bản Siêu nhẹ";
+        return "Bản Siêu nhẹ (v3-Nano)";
       case "enhanced":
-        return "Nâng cao";
+        return "Bản Nâng cao (Enhanced)";
       case "clone_assets":
-        return "Clone";
+        return "ONNX Runtime & Nhân bản giọng";
       case "cuda_runtime":
-        return "GPU CUDA";
+        return "Bộ tăng tốc GPU NVIDIA CUDA";
       case "app_update":
-        return "Cập nhật";
+        return "Cập nhật VieNeu TTS Rust";
       default:
-        return "Đang tải";
+        return "Gói dữ liệu VieNeu";
     }
   }
 
