@@ -226,35 +226,64 @@ jobs:
         working-directory: release-assets
         run: sha256sum * > SHA256SUMS-desktop.txt
 
-      - name: Write Vietnamese desktop release notes preamble
+      - name: Write Vietnamese release notes preamble
+        id: notes
         shell: bash
         run: |
-          cat > release-notes.md <<'EOF'
-          ## VieNeu TTS Rust Desktop (${{ github.ref_name }})
+          TAG="${{ github.ref_name }}"
+          if [[ "$TAG" == desktop-v* ]]; then
+            echo "title=VieNeu TTS Rust Desktop ${TAG}" >> "$GITHUB_OUTPUT"
+            cat > release-notes.md <<EOF
+          ## VieNeu TTS Rust Desktop (${TAG})
 
-          Ứng dụng desktop đọc tiếng Việt tự nhiên **48 kHz** & nhân bản giọng nói — tách biệt hoàn toàn khỏi bản CLI (`vieneu`). Mặc định chạy **CPU** và **tự giải phóng RAM / GPU sau 20 giây nghỉ**, khuyến nghị **Bản Chuẩn (`v3-Turbo Base`)** trên cả máy tính phổ thông.
+          Ứng dụng desktop đọc tiếng Việt tự nhiên **48 kHz** & nhân bản giọng nói — tách biệt hoàn toàn khỏi bản CLI (\`vieneu\`). Mặc định chạy **CPU** và **tự giải phóng RAM / GPU sau 20 giây nghỉ**, khuyến nghị **Bản Chuẩn (\`v3-Turbo Base\`)** trên cả máy tính phổ thông.
 
-          ### Tệp cài đặt
+          ### Bộ cài đặt ứng dụng Desktop (Giao diện đồ hoạ)
           | Hệ điều hành | Tệp | Ghi chú |
           | :--- | :--- | :--- |
-          | Windows 10/11 (x64) | `VieNeu-TTS-Rust-Setup-x64.exe` | Không cần quyền Admin · Tuỳ chọn tải NVIDIA CUDA (Driver 12 & 13) |
-          | macOS Apple Silicon (M1–M4) | `VieNeu-TTS-Rust-macos-arm64.dmg` | Mặc định CPU · Tuỳ chọn Apple Metal GPU |
-          | macOS Intel (x86_64) | `VieNeu-TTS-Rust-macos-x86_64.dmg` | CPU ổn định (Accelerate + AVX2) |
-          | Ubuntu / Debian Linux (x64) | `VieNeu-TTS-Rust-linux-amd64.deb` | Cài bằng `sudo apt install ./VieNeu-TTS-Rust-linux-amd64.deb` |
+          | Windows 10/11 (x64) | \`VieNeu-TTS-Rust-Setup-x64.exe\` | Không cần quyền Admin · Tuỳ chọn tải NVIDIA CUDA (Driver 12 & 13) |
+          | macOS Apple Silicon (M1–M4) | \`VieNeu-TTS-Rust-macos-arm64.dmg\` | Mặc định CPU · Tuỳ chọn Apple Metal GPU |
+          | macOS Intel (x86_64) | \`VieNeu-TTS-Rust-macos-x86_64.dmg\` | CPU ổn định (Accelerate + AVX2) |
+          | Ubuntu / Debian Linux (x64) | \`VieNeu-TTS-Rust-linux-amd64.deb\` | Cài bằng \`sudo apt install ./VieNeu-TTS-Rust-linux-amd64.deb\` |
 
           ### Lưu ý cài đặt & cấp quyền trên macOS
-          1. Kéo **`VieNeu TTS Rust.app`** vào thư mục **`Applications`** (không chạy trực tiếp trong ổ đĩa `.dmg`).
+          1. Kéo **\`VieNeu TTS Rust.app\`** vào thư mục **\`Applications\`** (không chạy trực tiếp trong ổ đĩa \`.dmg\`).
           2. Lần mở đầu tiên trên macOS Sonoma/Sequoia (do app chưa notarized):
              - **Cách 1 (Không dùng lệnh):** Mở app → bấm **Done** → vào **System Settings → Privacy & Security → Open Anyway**.
-             - **Cách 2 (Terminal):** `xattr -cr "/Applications/VieNeu TTS Rust.app"`
+             - **Cách 2 (Terminal):** \`xattr -cr "/Applications/VieNeu TTS Rust.app"\`
           3. **Quyền Micro (khi thu âm Nhân bản giọng):** bấm **Allow** khi được hỏi (hoặc bật tại **System Settings → Privacy & Security → Microphone → VieNeu TTS Rust**).
-          4. Xem hướng dẫn đầy đủ tại [`docs/DESKTOP-INSTALL.md`](https://github.com/vuisme/VieNeu-TTS-Rust/blob/main/docs/DESKTOP-INSTALL.md).
+          4. Xem hướng dẫn đầy đủ tại [\`docs/DESKTOP-INSTALL.md\`](https://github.com/vuisme/VieNeu-TTS-Rust/blob/main/docs/DESKTOP-INSTALL.md).
           EOF
+          else
+            echo "title=VieNeu TTS Rust ${TAG}" >> "$GITHUB_OUTPUT"
+            cat > release-notes.md <<EOF
+          ## VieNeu TTS Rust (${TAG})
+
+          Phiên bản đồng bộ cả **Ứng dụng Desktop (giao diện đồ hoạ)** lẫn **CLI / HTTP API / Docker** — đọc tiếng Việt tự nhiên **48 kHz**, nhân bản giọng nói từ 3–5 giây ghi âm, thuần Rust không cần Python.
+
+          ### 1. Ứng dụng Desktop (Giao diện đồ hoạ — khuyên dùng cho người dùng phổ thông)
+          Tách biệt hoàn toàn khỏi bản CLI, mặc định chạy **CPU + tự giải phóng RAM/GPU sau 20 giây nghỉ**, khuyến nghị **Bản Chuẩn (\`v3-Turbo Base\`)**, hỗ trợ tự cập nhật từ GitHub Releases.
+
+          | Hệ điều hành | Tệp cài đặt | Ghi chú |
+          | :--- | :--- | :--- |
+          | Windows 10/11 (x64) | \`VieNeu-TTS-Rust-Setup-x64.exe\` | Bộ cài trực tiếp không cần Admin · Tuỳ chọn tải NVIDIA CUDA (Driver 12 & 13) |
+          | macOS Apple Silicon (M1–M4) | \`VieNeu-TTS-Rust-macos-arm64.dmg\` | Mặc định CPU · Tuỳ chọn Apple Metal GPU |
+          | macOS Intel (x86_64) | \`VieNeu-TTS-Rust-macos-x86_64.dmg\` | CPU ổn định (Accelerate + AVX2) |
+          | Ubuntu / Debian Linux (x64) | \`VieNeu-TTS-Rust-linux-amd64.deb\` | Cài bằng \`sudo apt install ./VieNeu-TTS-Rust-linux-amd64.deb\` |
+
+          > **Lưu ý macOS:** Kéo \`VieNeu TTS Rust.app\` vào \`Applications\`. Nếu macOS báo ứng dụng chưa xác minh, vào **System Settings → Privacy & Security → Open Anyway** (hoặc chạy \`xattr -cr "/Applications/VieNeu TTS Rust.app"\`). Xem chi tiết tại [\`docs/DESKTOP-INSTALL.md\`](https://github.com/vuisme/VieNeu-TTS-Rust/blob/main/docs/DESKTOP-INSTALL.md).
+
+          ### 2. Bản CLI & HTTP API (\`vieneu\`) + Docker
+          - **Windows x64:** \`vieneu-windows-x86_64.zip\` · **Linux x64/ARM64:** \`vieneu-linux-*.tar.gz\` · **macOS:** \`vieneu-macos-*.tar.gz\`
+          - **Docker:** \`ghcr.io/vuisme/vieneu-tts-rust:latest\` (CPU) · \`ghcr.io/vuisme/vieneu-tts-rust:cuda12\` (Candle CUDA GPU)
+          - Xem thay đổi chi tiết tại [\`CHANGELOG.md\`](https://github.com/vuisme/VieNeu-TTS-Rust/blob/main/CHANGELOG.md).
+          EOF
+          fi
 
       - name: Attach Desktop Installers to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: "VieNeu TTS Rust Desktop ${{ github.ref_name }}"
+          name: ${{ steps.notes.outputs.title }}
           body_path: release-notes.md
           generate_release_notes: true
           files: release-assets/*

@@ -4,6 +4,28 @@ Mọi thay đổi đáng chú ý của dự án **VieNeu-TTS-Rust** đều đư�
 
 ---
 
+## [0.2.9] - 2027-01-01
+
+### Ứng dụng Desktop độc lập (`VieNeu TTS Rust` — `crates/vieneu-desktop`)
+- **Giao diện đồ hoạ tách biệt hoàn toàn khỏi bản CLI (`vieneu`):** ứng dụng native nhẹ (WebView2 trên Windows, WKWebView trên macOS, WebKitGTK trên Linux), đóng gói sẵn thành bộ cài đặt trực tiếp cho người dùng phổ thông (`VieNeu-TTS-Rust-Setup-x64.exe` không cần quyền Admin, `VieNeu-TTS-Rust-macos-arm64.dmg`, `VieNeu-TTS-Rust-macos-x86_64.dmg`, `VieNeu-TTS-Rust-linux-amd64.deb`).
+- **Mặc định CPU + tự giải phóng RAM / GPU & tăng tốc thông minh:** tự dọn model sau 20 giây nhàn rỗi, khuyến nghị **Bản Chuẩn (`v3-Turbo Base`)** trên cả máy phổ thông; hỗ trợ **NVIDIA CUDA native** (tự nhận Driver 12 & 13 và cho phép tải gọn bộ thư viện CUDA ngay trong ứng dụng) / **Apple Metal**, tự động lùi tầng an toàn về ONNX hoặc CPU khi thiết bị không tương thích.
+- **Studio đọc giọng mượt mà & chèn thẻ biểu cảm chính thức:**
+  - Hiển thị tiến trình tổng hợp theo thời gian thực ngay trên nút **Đọc ngay** kèm hiệu ứng lưới lục giác Basalt và nút **Huỷ** overlay để dừng giữa chừng tức thì.
+  - Thêm thanh **Chèn thẻ** một chạm ngay dưới ô nhập văn bản cho toàn bộ thẻ biểu cảm & ngắt nghỉ chính thức (`[cười]`, `[thở dài]`, `[hắng giọng]`, `[nghỉ]`, `[nghỉ 1s]`, `[nghỉ 2s]`, `[ừm]`, `[ờm]`, `[ồ]`, `[á]`, `[suỵt]`).
+  - Thu gọn nhóm **Cảm xúc & phong cách** kèm nhãn **Thử nghiệm** để giao diện chính gọn gàng, dễ dùng.
+- **Nhân bản giọng nói & thư viện giọng đọc:** hỗ trợ **thu âm trực tiếp bằng Micro**, cắt đoạn âm thanh tham chiếu bằng thanh kéo thả kèm vùng thời lượng gợi ý, nghe thử nhanh 33 giọng dựng sẵn 3 miền và quản lý giọng cá nhân.
+- **Quản lý model & theo dõi tải tập trung:** quản trị tải/xoá/chuyển đổi các model (`Base`, `Q8`, `Enhanced` có hỗ trợ token Hugging Face, `Nano`) cùng model ngoài từ Hugging Face; mọi tác vụ tải (model, CUDA, ONNX/nhân bản giọng, cập nhật ứng dụng) đều hiển thị gọn bằng biểu tượng + thanh tiến trình ở thanh trên cùng, bấm vào để xem chi tiết.
+- **Giám sát phần cứng trực tiếp trên topbar:** biểu đồ sparkline RAM / VRAM / CPU thời gian thực kèm bảng chi tiết phân tách rõ **Ứng dụng VieNeu**, **Model AI**, và **đệm OS**; đo đúng RAM riêng thực dùng (`PROCESS_MEMORY_COUNTERS_EX` trên Windows / `RssAnon` trên Linux) khớp Task Manager.
+- **Tự động kiểm tra & cập nhật:** đọc trực tiếp từ GitHub Releases kèm changelog tiếng Việt và kiểm tra chữ ký SHA-256 trước khi chạy bộ cài đặt mới.
+
+### Lõi dùng chung (`vieneu-tts`) & CLI (`vieneu-cli`)
+- **Thu hồi RAM ngay lập tức trên Windows khi xả model (`trim_process_memory`):** nâng cấp hàm dọn bộ nhớ dùng chung cho cả Desktop lẫn CLI chạy dài hạn (`vieneu serve` / `vieneu worker`) để nén toàn bộ các heap tiến trình (`GetProcessHeaps` + `HeapCompact`) và xả Working Set (`SetProcessWorkingSetSize(-1, -1)`), trả bộ nhớ về hệ điều hành ngay sau khi thả model thay vì giữ lại trong Working Set.
+- **Hỗ trợ huỷ tổng hợp theo từng chunk (`VieNeuEngine::infer_text_with_voice_and_ref_cancellable`):** cho phép dừng quá trình đọc văn bản dài ngay lập tức mà không phải chờ hoàn tất toàn bộ câu còn lại.
+
+### Tài liệu
+- Thêm hướng dẫn cài đặt & cấp quyền macOS (Gatekeeper + Micro) tại [`docs/DESKTOP-INSTALL.md`](docs/DESKTOP-INSTALL.md).
+- Cập nhật `README.md` bổ sung phần giới thiệu và liên kết tải trực tiếp bộ cài ứng dụng Desktop.
+
 ## [0.2.8] - 2026-12-25
 
 ### Động cơ GPU thông lượng cao (Pure-Rust Candle `v3-Turbo` — NVIDIA CUDA & Apple Metal)

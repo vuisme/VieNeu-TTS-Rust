@@ -7,28 +7,48 @@
 
 ![VieNeu-TTS-Rust — Giọng đọc AI tiếng Việt 48 kHz & nhân bản giọng, thuần Rust](./docs/images/hero-4k.png)
 
-**Đọc văn bản tiếng Việt thành giọng nói 48 kHz bằng một file chạy duy nhất — không Python, không PyTorch.**
-Gồm thư viện Rust (`vieneu-tts`), CLI (`vieneu`) và HTTP API tương thích OpenAI (`vieneu serve`), chạy mô hình [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS) v3-Turbo (48 kHz) và v3-Nano (24 kHz).
+**Đọc văn bản tiếng Việt thành giọng nói 48 kHz thuần Rust — không Python, không PyTorch.**
+Gồm **Ứng dụng Desktop có giao diện đồ hoạ (`VieNeu TTS Rust`)**, thư viện Rust (`vieneu-tts`), CLI (`vieneu`) và HTTP API tương thích OpenAI (`vieneu serve`), chạy mô hình [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS) v3-Turbo (48 kHz) và v3-Nano (24 kHz).
 
-- **33 giọng dựng sẵn** 3 miền Bắc · Trung · Nam, và **nhân bản giọng** từ 3–5 giây ghi âm.
+- **33 giọng dựng sẵn** 3 miền Bắc · Trung · Nam, và **nhân bản giọng** từ 3–5 giây ghi âm (hỗ trợ thu âm trực tiếp & cắt đoạn kéo thả trên bản Desktop).
 - **Chạy được mọi nơi:** Windows, Linux x64/ARM64, macOS, Docker; CPU, NVIDIA CUDA hoặc Apple Metal.
-- **Nhẹ & CPU-first mặc định:** mặc định chạy **Rust thuần trên CPU** (thư viện [Candle](https://github.com/huggingface/candle)) trên mọi nền tảng; tăng tốc **GPU (Metal / CUDA)** là tuỳ chọn bật thêm qua `--gpu` hoặc `VIENEU_DEVICE=gpu`. Bản `q8` chỉ là 1 file ~186 MB (179 MiB GGUF). Toàn bộ lõi TTS & streaming `v3-Turbo` chạy 100% thuần Rust Candle (không dùng ONNX Runtime; thư viện `onnxruntime` CPU nhỏ kèm sẵn chỉ nạp động khi nhân bản giọng `speaker_encoder.onnx`, chạy model `nano` hoặc `--backend onnx`).
-- **Sẵn để tích hợp:** HTTP API đúng chuẩn OpenAI TTS (dùng được với OpenAI SDK), streaming, tự giải phóng RAM khi nhàn rỗi.
+- **Nhẹ & CPU-first mặc định:** mặc định chạy **Rust thuần trên CPU** (thư viện [Candle](https://github.com/huggingface/candle)) trên mọi nền tảng và tự giải phóng RAM khi nhàn rỗi; tăng tốc **GPU (Metal / CUDA)** là tuỳ chọn bật thêm. Bản `q8` chỉ là 1 file ~186 MB (179 MiB GGUF). Toàn bộ lõi TTS & streaming `v3-Turbo` chạy 100% thuần Rust Candle (không dùng ONNX Runtime; thư viện `onnxruntime` CPU nhỏ kèm sẵn chỉ nạp động khi nhân bản giọng `speaker_encoder.onnx`, chạy model `nano` hoặc `--backend onnx`).
+- **Sẵn để sử dụng & tích hợp:** có sẵn bộ cài đặt trực tiếp cho người dùng phổ thông, đồng thời giữ nguyên CLI nhẹ và HTTP API chuẩn OpenAI TTS (dùng được với OpenAI SDK).
 
 > [!TIP]
-> **Có gì mới ở `v0.2.8`:**
-> - **Động cơ GPU thông lượng cao (Pure-Rust Candle `v3-Turbo` — NVIDIA CUDA & Apple Metal):** *Device-Resident Zero-Sync Decode* + *Static/Ring KV Cache* + **CUDA Graphs** (`--no-cuda-graphs` / `VIENEU_CUDA_GRAPHS=0`), **Static Batching** (`--max-batch-size <1–64>`, mặc định `32` trên GPU) tăng tốc văn bản dài / sách nói / nhân bản giọng Best-of-4 / gom batch HTTP / `worker` nhiều `scenes`, và **Continuous Batching Streaming** (`--max-streams <1–64>`, mặc định `16` luồng đồng thời trên 1 GPU, `leadin=2, K=4`). Xem [mục 2](#động-cơ-gpu-thông-lượng-cao-pure-rust-candle-v3-turbo).
-> - **Từ `v0.2.7` — Sửa lỗi rerank giọng clone đã lưu & `--clone-candidates <1–4>` (`#5`):** không còn sinh thừa 4 bản rồi bỏ 3 khi thiếu `speaker_encoder.onnx` (~3,5–4× nhanh hơn); tách `raw_ref_emb` theo từng `VoiceProfile` tránh chấm nhầm giọng trên server/worker; đặt `--clone-candidates 1` để tắt rerank lấy độ trễ thấp.
-> - **Từ `v0.2.6` / `v0.2.5`:** **Ngữ cảnh → Ngữ điệu tự động (`--prosody auto`)**, **`--speed <0.5–2.0>`** giữ cao độ giọng, và **🧪 cảm xúc do model tự sinh + `--emotion-ref`** *(Đang thử nghiệm / Experimental)* — 🎧 [Emotion Studio 36 mẫu](https://vuisme.github.io/VieNeu-TTS-Rust/emotions/) · [bảng Markdown](docs/emotions/README.md) · [CHANGELOG](CHANGELOG.md).
+> **Có gì mới ở `v0.2.9`:**
+> - **Ứng dụng Desktop độc lập (`VieNeu TTS Rust`):** giao diện đồ hoạ tách biệt hoàn toàn khỏi CLI (`vieneu`), mặc định chạy **CPU + tự dọn RAM/GPU sau 20 giây nghỉ**, thu âm & cắt đoạn nhân bản giọng trực tiếp, thanh **Chèn thẻ** biểu cảm/ngắt nghỉ chính thức (`[cười]`, `[thở dài]`, `[nghỉ 1s]`…), tiến trình đọc realtime + nút Huỷ, biểu đồ theo dõi RAM/VRAM trên thanh công cụ, quản lý model (gồm cả Hugging Face) và tự cập nhật trực tiếp từ GitHub Releases. Xem [mục Ứng dụng Desktop](#ứng-dụng-desktop-giao-diện-đồ-hoạ).
+> - **Thu hồi RAM tức thì trên Windows (`vieneu-tts` dùng chung cho Desktop & CLI `serve`/`worker`):** nén toàn bộ heap tiến trình và xả Working Set ngay khi thả model.
+> - **Từ `v0.2.8`:** **Động cơ GPU thông lượng cao (Pure-Rust Candle `v3-Turbo` — NVIDIA CUDA & Apple Metal)** với *Device-Resident Zero-Sync Decode*, **CUDA Graphs**, **Static Batching** (`--max-batch-size 32`) và **Continuous Batching Streaming** (`--max-streams 16`). Xem [mục 2](#động-cơ-gpu-thông-lượng-cao-pure-rust-candle-v3-turbo).
+> - **Từ `v0.2.7` – `v0.2.5`:** tối ưu rerank clone (`--clone-candidates`), **Ngữ cảnh → Ngữ điệu tự động (`--prosody auto`)**, **`--speed <0.5–2.0>`** giữ cao độ giọng, và **🧪 cảm xúc do model tự sinh + `--emotion-ref`** *(Đang thử nghiệm)* — 🎧 [Emotion Studio 36 mẫu](https://vuisme.github.io/VieNeu-TTS-Rust/emotions/) · [CHANGELOG](CHANGELOG.md).
 
-> [!TIP]
-> **Ứng dụng Desktop (`VieNeu TTS Rust` — `v0.2.9`):** Giao diện đồ hoạ tách biệt hoàn toàn khỏi CLI (`vieneu`), mặc định chạy **CPU + tự dọn RAM/GPU sau 20 giây nghỉ**, khuyến nghị **Bản Chuẩn (`v3-Turbo Base`)** trên cả máy phổ thông. Xem **[Hướng dẫn cài đặt & cấp quyền macOS](docs/DESKTOP-INSTALL.md)** hoặc tải bản mới nhất trong mục [Releases](https://github.com/vuisme/VieNeu-TTS-Rust/releases).
-
-**Mục lục:** [Bắt đầu nhanh](#1-bắt-đầu-nhanh) · [Hiệu năng](#2-hiệu-năng) · [Chọn model](#3-chọn-model) · [Dùng CLI](#4-dùng-cli) · [HTTP API](#5-http-api-chuẩn-openai) · [Giọng đọc, Ngữ cảnh & Cảm xúc](#6-giọng-đọc-ngữ-cảnh--cảm-xúc) · [Nhân bản giọng](#7-nhân-bản-giọng) · [Cấu hình & tinh chỉnh](#8-cấu-hình--tinh-chỉnh) · [Docker](#9-docker) · [Cập nhật & build](#10-cập-nhật--build-từ-mã-nguồn)
+**Mục lục:** [Ứng dụng Desktop (UI)](#ứng-dụng-desktop-giao-diện-đồ-hoạ) · [Bắt đầu nhanh (CLI)](#1-bắt-đầu-nhanh-cli) · [Hiệu năng](#2-hiệu-năng) · [Chọn model](#3-chọn-model) · [Dùng CLI](#4-dùng-cli) · [HTTP API](#5-http-api-chuẩn-openai) · [Giọng đọc, Ngữ cảnh & Cảm xúc](#6-giọng-đọc-ngữ-cảnh--cảm-xúc) · [Nhân bản giọng](#7-nhân-bản-giọng) · [Cấu hình & tinh chỉnh](#8-cấu-hình--tinh-chỉnh) · [Docker](#9-docker) · [Cập nhật & build](#10-cập-nhật--build-từ-mã-nguồn)
 
 ---
 
-## 1. Bắt đầu nhanh
+## Ứng dụng Desktop (Giao diện đồ hoạ)
+
+Dành cho người dùng muốn mở lên và dùng ngay mà không cần gõ dòng lệnh. Bản Desktop (`VieNeu TTS Rust`) tách riêng hoàn toàn khỏi CLI (`vieneu`), mặc định chạy **CPU + tự giải phóng RAM/GPU sau 20 giây nghỉ**, khuyến nghị **Bản Chuẩn (`v3-Turbo Base`)** trên cả máy phổ thông.
+
+### Tải bộ cài đặt mới nhất (`v0.2.9`)
+
+| Hệ điều hành | Tải trực tiếp | Ghi chú |
+| :--- | :--- | :--- |
+| **Windows 10/11 (x64)** | [**VieNeu-TTS-Rust-Setup-x64.exe**](https://github.com/vuisme/VieNeu-TTS-Rust/releases/latest/download/VieNeu-TTS-Rust-Setup-x64.exe) | Cài không cần quyền Admin · Tuỳ chọn bật **NVIDIA CUDA** (Driver 12 & 13) ngay trong app |
+| **macOS Apple Silicon (M1–M4)** | [**VieNeu-TTS-Rust-macos-arm64.dmg**](https://github.com/vuisme/VieNeu-TTS-Rust/releases/latest/download/VieNeu-TTS-Rust-macos-arm64.dmg) | Mặc định CPU · Tuỳ chọn bật **Apple Metal GPU** |
+| **macOS Intel (x86_64)** | [**VieNeu-TTS-Rust-macos-x86_64.dmg**](https://github.com/vuisme/VieNeu-TTS-Rust/releases/latest/download/VieNeu-TTS-Rust-macos-x86_64.dmg) | CPU ổn định (Accelerate + AVX2) |
+| **Ubuntu / Debian Linux (x64)** | [**VieNeu-TTS-Rust-linux-amd64.deb**](https://github.com/vuisme/VieNeu-TTS-Rust/releases/latest/download/VieNeu-TTS-Rust-linux-amd64.deb) | Cài đặt: `sudo apt install ./VieNeu-TTS-Rust-linux-amd64.deb` |
+
+> Toàn bộ tệp cài đặt & mã kiểm tra `SHA256SUMS-desktop.txt` nằm tại [GitHub Releases](https://github.com/vuisme/VieNeu-TTS-Rust/releases/latest). Xem **[Hướng dẫn cài đặt & cấp quyền macOS (Gatekeeper + Micro)](docs/DESKTOP-INSTALL.md)**.
+
+### Điểm nổi bật của bản Desktop
+- **Đọc giọng tự nhiên & chèn biểu cảm một chạm:** hỗ trợ thanh **Chèn thẻ** chính thức (`[cười]`, `[thở dài]`, `[hắng giọng]`, `[nghỉ]`, `[nghỉ 1s]`, `[ừm]`, `[ồ]`, `[suỵt]`…), tiến trình đọc realtime ngay trên nút **Đọc ngay** kèm nút **Huỷ** tức thì, và xuất WAV / MP3 / FLAC / OGG / M4A.
+- **Nhân bản giọng nói trực quan:** thu âm trực tiếp bằng Micro hoặc chọn tệp có sẵn, kéo thả cắt đoạn giọng mẫu với gợi ý thời lượng chuẩn 3–10 giây, lưu và quản lý thư viện giọng cá nhân.
+- **Quản trị model & phần cứng thông minh:** tải/chuyển đổi trực tiếp giữa `Base`, `Q8`, `Enhanced`, `Nano` và model Hugging Face ngoài; theo dõi trực tiếp RAM/VRAM ngay trên thanh trên cùng; tự động fallback GPU → ONNX → CPU; tự kiểm tra & cập nhật phiên bản mới kèm xác thực SHA-256.
+
+---
+
+## 1. Bắt đầu nhanh (CLI)
 
 Tải gói cho máy của bạn từ [Releases](https://github.com/vuisme/VieNeu-TTS-Rust/releases/latest) (đã kèm 33 giọng; thư mục `runtime/` kèm sẵn ONNX Runtime CPU gọn nhẹ cho tính năng clone / `nano`):
 
