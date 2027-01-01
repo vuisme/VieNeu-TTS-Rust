@@ -966,6 +966,225 @@
     } catch {}
   }
 
+  const BASALT_HX_WAVE_HTML = `<span class="basalt-hx-wave" aria-hidden="true">${
+    '<svg viewBox="0 0 9 10"><polygon points="4.5,0.4 8.6,2.7 8.6,7.3 4.5,9.6 0.4,7.3 0.4,2.7"/></svg>'.repeat(3)
+  }</span>`;
+
+  // Basalt-inspired Hexagonal Ember Lattice + Forward-Pass Sweep + Neural Sparks & Ripples
+  const SynthBasaltFX = (() => {
+    let raf = 0;
+    let active = false;
+    let cancelling = false;
+    let targetProg = 0.04;
+    let curProg = 0.04;
+    let lastTs = 0;
+    let elapsed = 0;
+    let W = 0;
+    let H = 0;
+    let cells = [];
+    let heat = null;
+    let spark = null;
+    let ripples = [];
+    const R = 5.4;
+
+    function emberColor(v, isCancelling, isLight) {
+      const t = Math.max(0, Math.min(1, v));
+      if (isCancelling) {
+        const l = isLight ? 46 + t * 14 : 44 + t * 18;
+        return `hsl(4, 84%, ${l.toFixed(0)}%)`;
+      }
+      const h = 14 + t * 28; // deep ember -> amber -> molten gold
+      const s = isLight ? 84 + t * 12 : 88 + t * 12;
+      const l = isLight ? 42 + t * 16 : 36 + t * 34;
+      return `hsl(${h.toFixed(0)}, ${s.toFixed(0)}%, ${l.toFixed(0)}%)`;
+    }
+
+    function drawHex(g, x, y, r) {
+      g.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (Math.PI / 3) * k - Math.PI / 2;
+        const px = x + Math.cos(a) * r;
+        const py = y + Math.sin(a) * r;
+        if (k === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      g.closePath();
+    }
+
+    function rebuildGrid(cv) {
+      const rect = cv.getBoundingClientRect();
+      const nw = Math.max(120, Math.round(rect.width));
+      const nh = Math.max(36, Math.round(rect.height));
+      if (nw === W && nh === H && cells.length) return;
+      W = nw;
+      H = nh;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      cv.width = Math.round(W * dpr);
+      cv.height = Math.round(H * dpr);
+      cv.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const sx = R * 1.732 + 1.8;
+      const sy = R * 1.5 + 1.6;
+      const cols = Math.ceil(W / sx) + 2;
+      const rows = Math.ceil(H / sy) + 2;
+      const next = [];
+      for (let row = 0; row < rows; row++) {
+        const y = row * sy + R * 0.55;
+        for (let col = 0; col < cols; col++) {
+          const x = col * sx + (row % 2 ? sx * 0.5 : 0);
+          if (x < -R || x > W + R || y < -R || y > H + R) continue;
+          next.push({ x, y, nx: Math.max(0, Math.min(1, x / W)), phase: (col * 0.53 + row * 1.17) });
+        }
+      }
+      cells = next;
+      heat = new Float32Array(cells.length);
+      spark = new Float32Array(cells.length);
+      ripples = [];
+    }
+
+    function frame(now) {
+      raf = 0;
+      const cv = $("synthBasaltCanvas");
+      if (!active || !cv) return;
+      if (document.hidden) {
+        lastTs = now;
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      const dt = Math.min(0.08, Math.max(0.001, (now - lastTs) / 1000));
+      if (dt < 0.02) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      lastTs = now;
+      elapsed += dt;
+      rebuildGrid(cv);
+
+      curProg += (targetProg - curProg) * (1 - Math.exp(-dt * 9));
+      const g = cv.getContext("2d");
+      g.clearRect(0, 0, W, H);
+
+      const isLight = state.theme === "light";
+      const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const cool = 1 - Math.exp(-dt * 2.8);
+      const sparkCool = 1 - Math.exp(-dt * 4.8);
+      const sweepPos = (elapsed * 0.65) % 1;
+
+      // 1) Subtle carved basalt stone lattice across entire button
+      g.lineWidth = 0.75;
+      g.strokeStyle = isLight ? "hsla(24, 20%, 28%, 0.13)" : "hsla(34, 24%, 82%, 0.09)";
+      for (let i = 0; i < cells.length; i++) {
+        const c = cells[i];
+        drawHex(g, c.x, c.y, R * 0.92);
+        g.stroke();
+      }
+
+      // 2) Living ember cells, forward-pass sweep & neural sparks left of progress frontier
+      for (let i = 0; i < cells.length; i++) {
+        const c = cells[i];
+        const distFrontier = Math.abs(c.nx - curProg);
+        let targetH = 0;
+        if (c.nx <= curProg + 0.03) {
+          const wave = 0.5 + 0.5 * Math.sin(c.x * 0.055 - elapsed * 3.4 + c.phase);
+          const sweepDist = Math.abs((c.nx / Math.max(0.08, curProg)) - sweepPos);
+          const sweepBoost = sweepDist < 0.16 ? (1 - sweepDist / 0.16) * 0.42 : 0;
+          const frontierBoost = distFrontier < 0.075 ? (1 - distFrontier / 0.075) * 0.62 : 0;
+          targetH = Math.min(1, 0.22 + wave * 0.24 + sweepBoost + frontierBoost);
+        }
+
+        let h = heat[i];
+        h = targetH > h ? h + (targetH - h) * Math.min(1, dt * 11) : h + (targetH - h) * cool;
+        heat[i] = h;
+
+        let s = spark[i] * (1 - sparkCool);
+        if (!reduced && !cancelling && c.nx <= curProg + 0.04) {
+          const nearEdge = distFrontier < 0.09 ? 3.2 : 1.0;
+          if (Math.random() < dt * 0.55 * nearEdge) {
+            s = 1;
+            if (ripples.length < 7 && (distFrontier < 0.12 || Math.random() < 0.22)) {
+              ripples.push({ x: c.x, y: c.y, a: 0 });
+            }
+          }
+        }
+        spark[i] = s;
+
+        const v = Math.max(h, s * 0.92);
+        if (v < 0.04) continue;
+
+        const col = emberColor(0.24 + 0.68 * Math.min(1, h + s * 0.48), cancelling, isLight);
+        g.globalCompositeOperation = "source-over";
+        g.globalAlpha = Math.min(isLight ? 0.56 : 0.72, v * (isLight ? 0.66 : 0.85));
+        g.fillStyle = col;
+        drawHex(g, c.x, c.y, R * 0.94);
+        g.fill();
+
+        if (!isLight) g.globalCompositeOperation = "lighter";
+        if (s > 0.28) {
+          g.globalAlpha = (s - 0.28) * (isLight ? 0.55 : 0.85);
+          g.fillStyle = emberColor(0.95, cancelling, isLight);
+          drawHex(g, c.x, c.y, R * 0.48);
+          g.fill();
+        }
+        if (v > 0.58) {
+          g.globalAlpha = (v - 0.58) * (isLight ? 0.18 : 0.28);
+          g.fillStyle = col;
+          drawHex(g, c.x, c.y, R * 1.75);
+          g.fill();
+        }
+      }
+
+      // 3) Expanding hexagonal ember ripples (~0.85 s fade)
+      if (!isLight) g.globalCompositeOperation = "lighter";
+      g.lineWidth = 1;
+      ripples = ripples.filter((r) => (r.a += dt / 0.85) < 1);
+      for (const r of ripples) {
+        g.globalAlpha = (isLight ? 0.34 : 0.42) * (1 - r.a) * (1 - r.a);
+        g.strokeStyle = emberColor(0.72 + 0.24 * (1 - r.a), cancelling, isLight);
+        drawHex(g, r.x, r.y, R * (1.05 + r.a * 2.25));
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = "source-over";
+
+      raf = requestAnimationFrame(frame);
+    }
+
+    return {
+      start(initPct = 4) {
+        active = true;
+        cancelling = false;
+        targetProg = Math.max(0.04, Math.min(1, initPct / 100));
+        curProg = targetProg;
+        elapsed = 0;
+        W = 0;
+        H = 0;
+        ripples = [];
+        lastTs = performance.now();
+        if (!raf) raf = requestAnimationFrame(frame);
+      },
+      setProgress(pct) {
+        targetProg = Math.max(0.04, Math.min(1, Number(pct || 0) / 100));
+      },
+      setCancelling(on) {
+        cancelling = !!on;
+      },
+      stop() {
+        active = false;
+        cancelling = false;
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+        const cv = $("synthBasaltCanvas");
+        if (cv) {
+          const ctx = cv.getContext("2d");
+          if (ctx) ctx.clearRect(0, 0, cv.width, cv.height);
+        }
+        ripples = [];
+      },
+    };
+  })();
+
   function renderSynthButtonProgress(snapOrPct, stageOverride) {
     if (!state.synthBusy) return;
     let pct = state.synthPct;
@@ -988,12 +1207,14 @@
     if (snapState === "cancelled" || state.synthCancelling) {
       const grp = $("synthBtnGroup");
       if (grp) grp.classList.add("is-cancelling");
+      SynthBasaltFX.setCancelling(true);
       $("synthBtnLabel").textContent = "Đang huỷ…";
       return;
     }
 
     const clamped = Math.max(state.synthPct, Math.max(0, Math.min(100, pct)));
     state.synthPct = clamped;
+    SynthBasaltFX.setProgress(clamped);
     const fill = $("synthBtnFill");
     if (fill) fill.style.width = `${clamped.toFixed(1)}%`;
     const pctEl = $("synthBtnPct");
@@ -1004,6 +1225,7 @@
   }
 
   function resetSynthButtonUI() {
+    SynthBasaltFX.stop();
     state.synthBusy = false;
     state.synthJobId = null;
     state.synthAbort = null;
@@ -1027,6 +1249,7 @@
   async function cancelActiveSynth() {
     if (!state.synthBusy || state.synthCancelling) return;
     state.synthCancelling = true;
+    SynthBasaltFX.setCancelling(true);
     const jobId = state.synthJobId;
     const grp = $("synthBtnGroup");
     if (grp) grp.classList.add("is-cancelling");
@@ -1073,12 +1296,13 @@
     if (cancelBtn) cancelBtn.disabled = false;
     const cancelLabel = $("cancelSynthLabel");
     if (cancelLabel) cancelLabel.textContent = "Huỷ";
-    $("synthBtnIcon").innerHTML = icon("spinner", "icon-sm");
+    $("synthBtnIcon").innerHTML = BASALT_HX_WAVE_HTML;
     $("synthBtnLabel").textContent = "Đang chuẩn bị…";
     const pctEl = $("synthBtnPct");
     if (pctEl) pctEl.textContent = "4%";
     const fill = $("synthBtnFill");
     if (fill) fill.style.width = "4%";
+    SynthBasaltFX.start(4);
 
     try {
       const format = $("formatSelect").value || "wav";
