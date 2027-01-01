@@ -517,14 +517,39 @@
         ? `${formatMemLong(t.ram_used_mb)} / ${formatMemLong(t.ram_total_mb)} (${Math.round(ramPct)}%)`
         : `${Math.round(ramPct)}%`;
     }
-    if ($("hwPopRamBar")) $("hwPopRamBar").style.width = `${ramPct.toFixed(1)}%`;
 
     const appMb = Number(t.app_ram_mb || 0);
-    const appPct = t.ram_total_mb > 0 ? Math.min(100, (appMb / t.ram_total_mb) * 100) : Math.min(100, (appMb / 2048) * 100);
-    if ($("hwPopAppVal")) {
-      $("hwPopAppVal").textContent = `${formatMemLong(appMb)} · ${t.model_loaded ? "Đã nạp model" : "Đã giải phóng"}`;
+    const modelMb = Number(t.model_ram_mb || 0);
+    const appBaseMb = typeof t.app_base_ram_mb === "number" ? t.app_base_ram_mb : Math.max(0, appMb - modelMb);
+    const totalMb = Number(t.ram_total_mb || 0);
+    const usedMb = Number(t.ram_used_mb || 0);
+    const otherMb = Math.max(0, usedMb - appMb);
+    const shareUsedPct = typeof t.app_share_used_pct === "number"
+      ? t.app_share_used_pct
+      : (usedMb > 0 ? Math.min(100, (appMb / usedMb) * 100) : 0);
+
+    if (totalMb > 0) {
+      const otherPct = Math.max(0, Math.min(100, (otherMb / totalMb) * 100));
+      const basePct = appBaseMb > 0 ? Math.max(1.2, (appBaseMb / totalMb) * 100) : 0;
+      const modelPct = modelMb > 0 ? Math.max(1.5, (modelMb / totalMb) * 100) : 0;
+      if ($("hwSegOther")) $("hwSegOther").style.width = `${Math.min(100, otherPct).toFixed(1)}%`;
+      if ($("hwSegApp")) $("hwSegApp").style.width = `${Math.min(100 - otherPct, basePct).toFixed(1)}%`;
+      if ($("hwSegModel")) $("hwSegModel").style.width = `${Math.max(0, Math.min(100 - otherPct - basePct, modelPct)).toFixed(1)}%`;
     }
-    if ($("hwPopAppBar")) $("hwPopAppBar").style.width = `${Math.max(appMb > 0 ? 3 : 0, appPct).toFixed(1)}%`;
+    if ($("hwPopAppShare")) {
+      const pctTxt = shareUsedPct >= 0.5 ? ` (${shareUsedPct.toFixed(shareUsedPct < 10 ? 1 : 0)}% RAM dùng)` : "";
+      $("hwPopAppShare").textContent = `VieNeu ${formatMemLong(appBaseMb)}${modelMb === 0 ? pctTxt : ""}`;
+    }
+    if ($("hwPopModelShare")) {
+      if (t.model_loaded && modelMb > 0) {
+        const pctTxt = shareUsedPct >= 0.5 ? ` · Tổng ${shareUsedPct.toFixed(shareUsedPct < 10 ? 1 : 0)}%` : "";
+        $("hwPopModelShare").textContent = `Model ${formatMemLong(modelMb)}${pctTxt}`;
+      } else if (t.model_loaded) {
+        $("hwPopModelShare").textContent = "Model đang nạp";
+      } else {
+        $("hwPopModelShare").textContent = "Model: đã dọn (0 MB)";
+      }
+    }
 
     const vramRow = $("hwPopVramRow");
     if (vramRow) {

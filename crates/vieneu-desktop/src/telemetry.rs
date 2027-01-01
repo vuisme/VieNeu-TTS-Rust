@@ -36,6 +36,11 @@ pub struct HardwareTelemetrySnapshot {
     pub ram_total_mb: u64,
     pub ram_percent: f64,
     pub app_ram_mb: u64,
+    pub app_base_ram_mb: u64,
+    pub model_ram_mb: u64,
+    pub app_share_used_pct: f64,
+    pub app_share_total_pct: f64,
+    pub model_share_total_pct: f64,
     pub cpu_percent: Option<f64>,
     pub cpu_cores: usize,
     pub gpu_available: bool,
@@ -72,6 +77,7 @@ struct MonitorInner {
     history: VecDeque<TelemetryPoint>,
     cpu_state: CpuTimesState,
     nvidia_smi_path: Option<Option<String>>,
+    idle_baseline_mb: Option<u64>,
 }
 
 pub struct HardwareMonitor {
@@ -87,6 +93,7 @@ impl HardwareMonitor {
                 history: VecDeque::with_capacity(MAX_HISTORY),
                 cpu_state: CpuTimesState::default(),
                 nvidia_smi_path: None,
+                idle_baseline_mb: None,
             }),
         }
     }
@@ -144,6 +151,34 @@ impl HardwareMonitor {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.nvidia_smi_path = Some(resolved_smi);
 
+        if !model_loaded && app_ram_mb > 0 {
+            inner.idle_baseline_mb = Some(match inner.idle_baseline_mb {
+                Some(prev) => prev.min(app_ram_mb),
+                None => app_ram_mb,
+            });
+        }
+        let (app_base_ram_mb, model_ram_mb) =
+            split_app_and_model_ram(app_ram_mb, inner.idle_baseline_mb, model_loaded);
+        let app_share_used_pct = if ram_used_mb > 0 {
+            (((app_ram_mb as f64 / ram_used_mb as f64) * 100.0).clamp(0.0, 100.0) * 10.0).round()
+                / 10.0
+        } else {
+            0.0
+        };
+        let app_share_total_pct = if ram_total_mb > 0 {
+            (((app_ram_mb as f64 / ram_total_mb as f64) * 100.0).clamp(0.0, 100.0) * 10.0).round()
+                / 10.0
+        } else {
+            0.0
+        };
+        let model_share_total_pct = if ram_total_mb > 0 {
+            (((model_ram_mb as f64 / ram_total_mb as f64) * 100.0).clamp(0.0, 100.0) * 10.0)
+                .round()
+                / 10.0
+        } else {
+            0.0
+        };
+
         let cpu_percent = sample_cpu_percent(&mut inner.cpu_state, cpu_cores);
         let pt = TelemetryPoint {
             ram_pct: ram_percent,
@@ -164,6 +199,11 @@ impl HardwareMonitor {
             ram_total_mb,
             ram_percent,
             app_ram_mb,
+            app_base_ram_mb,
+            model_ram_mb,
+            app_share_used_pct,
+            app_share_total_pct,
+            model_share_total_pct,
             cpu_percent,
             cpu_cores,
             gpu_available: gpu.available,
@@ -179,6 +219,19 @@ impl HardwareMonitor {
         inner.last_snapshot = Some(snap.clone());
         snap
     }
+}
+
+fn split_app_and_model_ram(
+    app_ram_mb: u64,
+    idle_baseline_mb: Option<u64>,
+    model_loaded: bool,
+) -> (u64, u64) {
+    if !model_loaded {
+        return (app_ram_mb, 0);
+    }
+    let base = idle_baseline_mb.unwrap_or_else(|| app_ram_mb.min(96));
+    let model = app_ram_mb.saturating_sub(base);
+    (app_ram_mb.saturating_sub(model), model)
 }
 
 fn read_process_rss_mb() -> Option<u64> {

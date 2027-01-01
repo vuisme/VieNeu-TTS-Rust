@@ -113,15 +113,15 @@
                 <span class="hw-stat-name"><span class="hw-dot ram"></span>RAM hệ thống</span>
                 <span class="hw-stat-val" id="hwPopRamVal">--</span>
               </div>
-              <div class="hw-mini-bar"><span class="hw-mini-bar-fill ram" id="hwPopRamBar"></span></div>
-            </div>
-
-            <div class="hw-stat-row">
-              <div class="hw-stat-top">
-                <span class="hw-stat-name">VieNeu đang dùng</span>
-                <span class="hw-stat-val" id="hwPopAppVal">--</span>
+              <div class="hw-stacked-bar" id="hwPopRamStack" title="Hệ thống khác · Ứng dụng VieNeu · Model AI">
+                <span class="hw-seg other" id="hwSegOther"></span>
+                <span class="hw-seg app" id="hwSegApp"></span>
+                <span class="hw-seg model" id="hwSegModel"></span>
               </div>
-              <div class="hw-mini-bar"><span class="hw-mini-bar-fill app" id="hwPopAppBar"></span></div>
+              <div class="hw-share-strip">
+                <span class="hw-share-item"><span class="hw-dot app-seg"></span><span id="hwPopAppShare">VieNeu --</span></span>
+                <span class="hw-share-item"><span class="hw-dot model-seg"></span><span id="hwPopModelShare">Model 0 MB</span></span>
+              </div>
             </div>
 
             <div class="hw-stat-row" id="hwPopVramRow" style="display:none;">
