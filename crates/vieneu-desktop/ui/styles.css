@@ -1896,6 +1896,7 @@ input[type="range"].slider::-moz-range-thumb {
   box-shadow: var(--shadow-sm);
   flex-shrink: 0;
   white-space: nowrap;
+  overflow: hidden;
   animation: fadeSlideUp 0.22s var(--ease-out);
   transition: border-color 0.2s var(--ease-out), background-color 0.2s var(--ease-out), transform 0.16s var(--ease-spring), opacity 0.22s var(--ease-out);
 }
@@ -1914,8 +1915,8 @@ input[type="range"].slider::-moz-range-thumb {
 }
 
 .topbar-dl-icon {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: var(--accent-soft);
   color: var(--accent);
@@ -1940,17 +1941,23 @@ input[type="range"].slider::-moz-range-thumb {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  width: 102px;
-  min-width: 82px;
+  width: 112px;
+  min-width: 0;
+  overflow: hidden;
 }
 .topbar-dl-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  width: 100%;
+  min-width: 0;
   line-height: 1;
 }
 .topbar-dl-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
   font-size: 11px;
   font-weight: 600;
   color: var(--text-secondary);
@@ -1964,6 +1971,7 @@ input[type="range"].slider::-moz-range-thumb {
   font-weight: 600;
   color: var(--accent);
   flex-shrink: 0;
+  white-space: nowrap;
 }
 .topbar-dl-pill.is-done .topbar-dl-pct { color: var(--jade); }
 .topbar-dl-pill.is-error .topbar-dl-pct { color: var(--danger); }
@@ -2114,9 +2122,11 @@ input[type="range"].slider::-moz-range-thumb {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .synth-btn-label {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2591,6 +2601,7 @@ input[type="range"].slider::-moz-range-thumb {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
