@@ -69,9 +69,34 @@ jobs:
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "Resolved installer version: $VER"
 
+      - name: Detect CUDA-compatible MSVC toolset (Windows)
+        id: msvc_toolset
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $toolset = ""
+          if (Test-Path $vswhere) {
+            $vsPath = & $vswhere -latest -products * -property installationPath
+            if ($vsPath -and (Test-Path "$vsPath\VC\Tools\MSVC")) {
+              $cand = Get-ChildItem "$vsPath\VC\Tools\MSVC" -Directory |
+                Where-Object { $_.Name -match '^14\.[1-4][0-9]\.' } |
+                Sort-Object Name -Descending |
+                Select-Object -First 1
+              if ($cand) {
+                $parts = $cand.Name.Split('.')
+                $toolset = "$($parts[0]).$($parts[1])"
+              }
+            }
+          }
+          echo "toolset=$toolset" >> $env:GITHUB_OUTPUT
+          Write-Host "Selected MSVC toolset for CUDA 12.6: '$toolset'"
+
       - name: Setup MSVC developer command prompt (Windows CUDA nvcc)
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
+        with:
+          toolset: ${{ steps.msvc_toolset.outputs.toolset }}
 
       - name: Setup minimal NVIDIA CUDA 12.6 SDK (Windows)
         if: runner.os == 'Windows'
@@ -84,6 +109,13 @@ jobs:
           "CUDA_COMPUTE_CAP=80" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "$PWD\cuda-sdk\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           "$PWD\cuda-sdk\nvvm\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          $clCmd = Get-Command cl.exe -ErrorAction SilentlyContinue
+          if ($clCmd) {
+            $clDir = Split-Path $clCmd.Source -Parent
+            "NVCC_CCBIN=$clDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            Write-Host "Configured NVCC_CCBIN=$clDir"
+          }
+          "LIB=$env:LIB;$PWD\cuda-sdk\lib\x64" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Install Linux GTK / WebKitGTK dev headers
         if: runner.os == 'Linux'
@@ -116,12 +148,19 @@ jobs:
           Expand-Archive -Path "ort.zip" -DestinationPath "ort-tmp" -Force
           Get-ChildItem -Path "ort-tmp" -Recurse -Filter "*onnxruntime*.dll" | Copy-Item -Destination "$stage\runtime\"
 
-          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            choco install innosetup -y --no-progress
+          $isccCandidates = @(
+            "C:\Program Files\Inno Setup 6\ISCC.exe",
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
           }
-          if (-not (Test-Path $iscc)) {
-            $iscc = (Get-Command ISCC.exe).Source
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+            if (-not $iscc) { $iscc = (Get-Command ISCC.exe).Source }
           }
           & $iscc "/DMyAppVersion=${{ steps.ver.outputs.version }}" "/DStageDir=$PWD\$stage" "/DOutputDir=$PWD\release-assets" "packaging\windows\vieneu-studio.iss"
 

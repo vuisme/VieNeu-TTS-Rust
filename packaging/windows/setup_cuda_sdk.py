@@ -47,6 +47,7 @@ REQUIRED_OUTPUTS = [
     "bin/cudart64_12.dll",
     "nvvm/bin/cicc.exe",
     "include/cuda.h",
+    "include/crt/host_config.h",
     "include/cublas_v2.h",
     "include/curand.h",
     "include/nvrtc.h",
@@ -173,6 +174,21 @@ def main() -> None:
         extract_full_archive(dest, rel_url, sha)
     for rel_url in SELECTIVE_ARCHIVES:
         extract_selective_archive(dest, rel_url)
+
+    host_cfg = dest / "include" / "crt" / "host_config.h"
+    if host_cfg.is_file():
+        content = host_cfg.read_text(encoding="utf-8", errors="replace")
+        if not content.lstrip().startswith("#ifndef __NV_NO_HOST_COMPILER_CHECK"):
+            guard = (
+                "#ifndef __NV_NO_HOST_COMPILER_CHECK\n"
+                "#define __NV_NO_HOST_COMPILER_CHECK 1\n"
+                "#endif\n"
+                "#ifndef _ALLOW_COMPILER_AND_STL_VERSION_MISMATCH\n"
+                "#define _ALLOW_COMPILER_AND_STL_VERSION_MISMATCH\n"
+                "#endif\n\n"
+            )
+            host_cfg.write_text(guard + content, encoding="utf-8")
+            print("[patch] Added MSVC/STL compatibility guards to include/crt/host_config.h")
 
     missing = [p for p in REQUIRED_OUTPUTS if not (dest / p).is_file()]
     if missing:
