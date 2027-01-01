@@ -77,11 +77,30 @@
     updateInfo: null,
     activeReleaseIdx: 0,
     dlEvents: null,
+    topbarDlTarget: null,
+    topbarDlHideTimer: null,
+    windowMaximized: false,
     audioCtx: null,
     synthBusy: false,
   };
 
   const $ = (id) => document.getElementById(id);
+
+  function postWindowCmd(cmd) {
+    if (window.ipc && typeof window.ipc.postMessage === "function") {
+      window.ipc.postMessage(cmd);
+      return true;
+    }
+    return false;
+  }
+
+  function setWindowMaximizedUI(isMax) {
+    state.windowMaximized = !!isMax;
+    const iconEl = $("winMaxIcon");
+    if (iconEl) iconEl.innerHTML = icon(state.windowMaximized ? "winRestore" : "winMax", "icon-sm");
+    document.documentElement.toggleAttribute("data-window-maximized", state.windowMaximized);
+  }
+  window.__VIENEU_SET_MAXIMIZED__ = setWindowMaximizedUI;
 
   function authHeaders(extra = {}) {
     return SESSION_TOKEN ? { ...extra, "X-VieNeu-Session": SESSION_TOKEN } : { ...extra };
@@ -203,6 +222,7 @@
     document.documentElement.setAttribute("data-theme", state.theme);
     localStorage.setItem("vn_theme", state.theme);
     $("themeIconWrap").innerHTML = icon(state.theme === "dark" ? "sun" : "moon");
+    postWindowCmd(state.theme === "dark" ? "win:theme:dark" : "win:theme:light");
     drawWaveform();
     drawTrimCanvas();
   }
@@ -1511,10 +1531,73 @@
       .join("");
   }
 
+  function formatDownloadShortName(target) {
+    switch (String(target || "")) {
+      case "base":
+        return "Bản Chuẩn";
+      case "q8":
+        return "Bản Gọn nhẹ";
+      case "nano":
+        return "Bản Siêu nhẹ";
+      case "enhanced":
+        return "Nâng cao";
+      case "clone_assets":
+        return "Clone";
+      case "cuda_runtime":
+        return "GPU CUDA";
+      case "app_update":
+        return "Cập nhật";
+      default:
+        return "Đang tải";
+    }
+  }
+
+  function updateTopbarDownload(snap, pct, speed) {
+    const btn = $("topbarDlBtn");
+    if (!btn) return;
+    if (state.topbarDlHideTimer) {
+      clearTimeout(state.topbarDlHideTimer);
+      state.topbarDlHideTimer = null;
+    }
+    if (!snap || snap.state === "idle") {
+      btn.style.display = "none";
+      btn.classList.remove("is-running", "is-done", "is-error");
+      return;
+    }
+
+    const running = snap.state === "running";
+    const done = snap.state === "completed";
+    const failed = snap.state === "failed";
+    state.topbarDlTarget = snap.target || null;
+
+    btn.style.display = "inline-flex";
+    btn.classList.toggle("is-running", running);
+    btn.classList.toggle("is-done", done);
+    btn.classList.toggle("is-error", failed);
+
+    const shortName = formatDownloadShortName(snap.target);
+    $("topbarDlIcon").innerHTML = icon(done ? "check" : failed ? "alert" : "download", "icon-sm");
+    $("topbarDlLabel").textContent = done ? "Tải xong" : failed ? "Lỗi tải" : shortName;
+    $("topbarDlPct").textContent = failed ? "!" : `${done ? 100 : pct}%`;
+    $("topbarDlFill").style.width = `${done ? 100 : Math.max(6, Math.min(100, pct))}%`;
+    btn.title = running
+      ? `${snap.message || `Đang tải ${shortName}`} (${pct}%${speed && speed !== "—" ? ` · ${speed}` : ""})`
+      : snap.message || shortName;
+
+    if (done || failed) {
+      state.topbarDlHideTimer = setTimeout(() => {
+        btn.style.display = "none";
+        btn.classList.remove("is-running", "is-done", "is-error");
+      }, done ? 5000 : 7000);
+    }
+  }
+
   function renderDownloadProgress(snap) {
     const running = snap.state === "running";
     const pct = snap.percent != null ? Math.round(snap.percent) : running ? 12 : 100;
     const speed = snap.speed_bps > 0 ? `${(snap.speed_bps / (1024 * 1024)).toFixed(1)} MB/s` : "—";
+
+    updateTopbarDownload(snap, pct, speed);
 
     if (snap.target === "app_update") {
       $("updProgressWrap").style.display = "block";
@@ -1734,6 +1817,54 @@
     );
     $("settingsBtn").addEventListener("click", () => openModal("settingsModal"));
     $("engineStatusBtn").addEventListener("click", () => openModal("settingsModal"));
+
+    $("topbarDlBtn").addEventListener("click", () => {
+      if (state.topbarDlTarget === "app_update") {
+        openModal("updateModal");
+      } else {
+        switchTab("models");
+        const box = $("downloadConsole");
+        if (box && box.style.display !== "none") {
+          box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      }
+    });
+
+    // Frameless topbar drag + double-click maximize + custom window controls
+    const headerEl = $("studioHeader");
+    if (headerEl) {
+      headerEl.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest("button, a, input, select, textarea, label, [role='button']")) return;
+        if (!window.__VIENEU_WINDOW_CHROME__) return;
+        if (e.detail === 2) {
+          postWindowCmd("win:toggle_maximize");
+          return;
+        }
+        postWindowCmd("win:drag");
+      });
+    }
+    if ($("winMinBtn")) {
+      $("winMinBtn").addEventListener("click", () => {
+        if (!postWindowCmd("win:minimize") && window.__VIENEU_PREVIEW_ADAPTER__) {
+          showToast("Thu nhỏ cửa sổ (hoạt động trên bản Desktop cài đặt).", "info");
+        }
+      });
+    }
+    if ($("winMaxBtn")) {
+      $("winMaxBtn").addEventListener("click", () => {
+        if (!postWindowCmd("win:toggle_maximize")) {
+          setWindowMaximizedUI(!state.windowMaximized);
+        }
+      });
+    }
+    if ($("winCloseBtn")) {
+      $("winCloseBtn").addEventListener("click", () => {
+        if (!postWindowCmd("win:close") && window.__VIENEU_PREVIEW_ADAPTER__) {
+          showToast("Đóng cửa sổ (hoạt động trên bản Desktop cài đặt).", "info");
+        }
+      });
+    }
 
     $("versionUpdateBtn").addEventListener("click", () => {
       openModal("updateModal");
@@ -2312,6 +2443,9 @@
   };
 
   // Boot
+  if (window.__VIENEU_WINDOW_CHROME__) {
+    document.documentElement.setAttribute("data-window-chrome", window.__VIENEU_WINDOW_CHROME__);
+  }
   hydrateIcons();
   applyTheme(state.theme);
   wireEvents();

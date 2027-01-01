@@ -216,39 +216,102 @@ fn shutdown_worker(state: &DesktopState) {
     target_os = "macos",
     all(target_os = "linux", feature = "linux-webview")
 ))]
+#[derive(Debug, Clone)]
+enum WindowUserEvent {
+    Drag,
+    Minimize,
+    ToggleMaximize,
+    Close,
+    SetTheme(bool), // true = dark, false = light
+}
+
+#[cfg(any(
+    target_os = "windows",
+    target_os = "macos",
+    all(target_os = "linux", feature = "linux-webview")
+))]
 fn run_desktop_window(home: &PathBuf, launch_url: &str, state: &DesktopState) {
     use tao::{
         dpi::LogicalSize,
         event::{Event, WindowEvent},
-        event_loop::{ControlFlow, EventLoop},
-        window::WindowBuilder,
+        event_loop::{ControlFlow, EventLoopBuilder},
+        window::{Theme, WindowBuilder},
     };
     use wry::{PermissionKind, PermissionResponse, WebContext, WebViewBuilder};
 
-    let event_loop = EventLoop::new();
+    let event_loop = EventLoopBuilder::<WindowUserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
     let window_title = format!("VieNeu TTS Rust v{}", env!("CARGO_PKG_VERSION"));
-    let window = WindowBuilder::new()
+
+    #[allow(unused_mut)]
+    let mut wb = WindowBuilder::new()
         .with_title(&window_title)
         .with_inner_size(LogicalSize::new(1240.0, 820.0))
         .with_min_inner_size(LogicalSize::new(920.0, 620.0))
-        .build(&event_loop)
-        .expect("create desktop window");
+        .with_theme(Some(Theme::Dark));
+
+    #[cfg(target_os = "windows")]
+    let chrome_mode = {
+        use tao::platform::windows::WindowBuilderExtWindows;
+        wb = wb.with_decorations(false).with_undecorated_shadow(true);
+        "custom"
+    };
+
+    #[cfg(target_os = "macos")]
+    let chrome_mode = {
+        use tao::{dpi::LogicalPosition, platform::macos::WindowBuilderExtMacOS};
+        wb = wb
+            .with_titlebar_transparent(true)
+            .with_title_hidden(true)
+            .with_fullsize_content_view(true)
+            .with_traffic_light_inset(LogicalPosition::new(16.0, 20.0));
+        "macos-overlay"
+    };
+
+    #[cfg(all(target_os = "linux", feature = "linux-webview"))]
+    let chrome_mode = {
+        wb = wb.with_decorations(false);
+        "custom"
+    };
+
+    let window = wb.build(&event_loop).expect("create desktop window");
+
+    let init_script = format!(
+        "window.__VIENEU_WINDOW_CHROME__ = \"{chrome_mode}\";\n\
+         if (document.documentElement) document.documentElement.setAttribute('data-window-chrome', '{chrome_mode}');\n\
+         document.addEventListener('DOMContentLoaded', function() {{ document.documentElement.setAttribute('data-window-chrome', '{chrome_mode}'); }}, {{ once: true }});"
+    );
 
     let mut web_context = WebContext::new(Some(home.join("webview_data")));
     let builder = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_url(launch_url)
+        .with_initialization_script(&init_script)
         .with_autoplay(true)
         .with_clipboard(true)
+        .with_ipc_handler(move |req| {
+            let cmd = match req.body().trim() {
+                "win:drag" => Some(WindowUserEvent::Drag),
+                "win:minimize" => Some(WindowUserEvent::Minimize),
+                "win:toggle_maximize" => Some(WindowUserEvent::ToggleMaximize),
+                "win:close" => Some(WindowUserEvent::Close),
+                "win:theme:dark" => Some(WindowUserEvent::SetTheme(true)),
+                "win:theme:light" => Some(WindowUserEvent::SetTheme(false)),
+                _ => None,
+            };
+            if let Some(ev) = cmd {
+                let _ = proxy.send_event(ev);
+            }
+        })
         .with_permission_handler(|kind| match kind {
             PermissionKind::Microphone => PermissionResponse::Allow,
             _ => PermissionResponse::Default,
         });
 
     #[cfg(any(target_os = "windows", target_os = "macos"))]
-    let _webview = builder.build(&window).expect("create native webview");
+    let webview = builder.build(&window).expect("create native webview");
 
     #[cfg(all(target_os = "linux", feature = "linux-webview"))]
-    let _webview = {
+    let webview = {
         use tao::platform::unix::WindowExtUnix;
         use wry::WebViewBuilderExtUnix;
         let vbox = window.default_vbox().expect("gtk default vbox");
@@ -256,15 +319,53 @@ fn run_desktop_window(home: &PathBuf, launch_url: &str, state: &DesktopState) {
     };
 
     let state_for_close = state.clone();
+    let mut last_maximized = window.is_maximized();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
-        if let Event::WindowEvent {
-            event: WindowEvent::CloseRequested,
-            ..
-        } = event
-        {
-            shutdown_worker(&state_for_close);
-            *control_flow = ControlFlow::Exit;
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                shutdown_worker(&state_for_close);
+                *control_flow = ControlFlow::Exit;
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_),
+                ..
+            } => {
+                let cur = window.is_maximized();
+                if cur != last_maximized {
+                    last_maximized = cur;
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__VIENEU_SET_MAXIMIZED__ && window.__VIENEU_SET_MAXIMIZED__({cur});"
+                    ));
+                }
+            }
+            Event::UserEvent(user_ev) => match user_ev {
+                WindowUserEvent::Drag => {
+                    let _ = window.drag_window();
+                }
+                WindowUserEvent::Minimize => {
+                    window.set_minimized(true);
+                }
+                WindowUserEvent::ToggleMaximize => {
+                    let next = !window.is_maximized();
+                    window.set_maximized(next);
+                    last_maximized = next;
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__VIENEU_SET_MAXIMIZED__ && window.__VIENEU_SET_MAXIMIZED__({next});"
+                    ));
+                }
+                WindowUserEvent::Close => {
+                    shutdown_worker(&state_for_close);
+                    *control_flow = ControlFlow::Exit;
+                }
+                WindowUserEvent::SetTheme(is_dark) => {
+                    window.set_theme(Some(if is_dark { Theme::Dark } else { Theme::Light }));
+                }
+            },
+            _ => {}
         }
     });
 }

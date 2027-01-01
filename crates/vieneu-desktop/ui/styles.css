@@ -1851,3 +1851,183 @@ input[type="range"].slider::-moz-range-thumb {
   color: var(--accent);
 }
 
+/* ============================================================================
+   Frameless Topbar Chrome & Compact Topbar Download Indicator
+   ============================================================================ */
+
+@keyframes dlArrowBob {
+  0%, 100% { transform: translateY(-1px); }
+  50% { transform: translateY(1.8px); }
+}
+
+.studio-header {
+  height: 58px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+[data-window-chrome="macos-overlay"] .studio-header {
+  padding-left: 86px;
+}
+
+/* Compact Topbar Download Icon + Mini Progress Bar */
+.topbar-dl-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 11px 0 8px;
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  border: 1px solid hsla(28, 92%, 56%, 0.34);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+  animation: fadeSlideUp 0.22s var(--ease-out);
+  transition: border-color 0.2s var(--ease-out), background-color 0.2s var(--ease-out), transform 0.16s var(--ease-spring), opacity 0.22s var(--ease-out);
+}
+.topbar-dl-pill:hover {
+  background: var(--bg-elevated);
+  border-color: hsla(28, 92%, 56%, 0.56);
+}
+.topbar-dl-pill:active {
+  transform: scale(0.97);
+}
+.topbar-dl-pill.is-done {
+  border-color: hsla(158, 64%, 45%, 0.44);
+}
+.topbar-dl-pill.is-error {
+  border-color: hsla(4, 78%, 58%, 0.44);
+}
+
+.topbar-dl-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: background-color 0.2s, color 0.2s;
+}
+.topbar-dl-pill.is-running .topbar-dl-icon .icon {
+  animation: dlArrowBob 1.15s ease-in-out infinite;
+}
+.topbar-dl-pill.is-done .topbar-dl-icon {
+  background: var(--jade-soft);
+  color: var(--jade);
+}
+.topbar-dl-pill.is-error .topbar-dl-icon {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.topbar-dl-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 102px;
+  min-width: 82px;
+}
+.topbar-dl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 1;
+}
+.topbar-dl-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar-dl-pct {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.topbar-dl-pill.is-done .topbar-dl-pct { color: var(--jade); }
+.topbar-dl-pill.is-error .topbar-dl-pct { color: var(--danger); }
+
+.topbar-dl-track {
+  width: 100%;
+  height: 3.5px;
+  border-radius: 99px;
+  background: var(--bg-inset);
+  overflow: hidden;
+}
+.topbar-dl-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 99px;
+  background: var(--accent);
+  transition: width 0.24s var(--ease-out), background-color 0.2s;
+}
+.topbar-dl-pill.is-running .topbar-dl-fill {
+  background-image: linear-gradient(
+    90deg,
+    var(--accent) 0%,
+    hsla(38, 100%, 74%, 0.94) 50%,
+    var(--accent) 100%
+  );
+  background-size: 200% 100%;
+  animation: progressShimmer 1.4s linear infinite;
+}
+.topbar-dl-pill.is-done .topbar-dl-fill {
+  background: var(--jade);
+}
+.topbar-dl-pill.is-error .topbar-dl-fill {
+  background: var(--danger);
+}
+
+/* Custom Minimalist Window Controls (visible when native OS titlebar is removed) */
+.win-controls {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: 2px;
+}
+[data-window-chrome="custom"] .win-controls {
+  display: inline-flex;
+}
+
+.win-controls-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--line-subtle);
+  margin: 0 5px 0 2px;
+}
+
+.win-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  transition: background-color 0.16s var(--ease-out), color 0.16s var(--ease-out), transform 0.14s var(--ease-spring);
+}
+.win-btn:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+.win-btn:active {
+  transform: scale(0.92);
+}
+.win-btn-close:hover {
+  background: var(--danger);
+  color: #fff;
+}
+
+@media (max-width: 780px) {
+  .topbar-dl-body { width: 74px; min-width: 64px; }
+  .topbar-dl-label { display: none; }
+}
+
+

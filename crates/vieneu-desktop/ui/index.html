@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/ui/styles.css" />
 </head>
 <body>
-  <header class="studio-header">
+  <header class="studio-header" id="studioHeader">
     <div class="brand-group">
       <div class="brand-mark" data-icon="waveform" data-icon-class="icon-lg"></div>
       <div class="brand-title-wrap">
@@ -24,6 +24,19 @@
     </div>
 
     <div class="header-actions">
+      <button type="button" class="topbar-dl-pill" id="topbarDlBtn" style="display:none;" title="Xem tiến trình tải xuống">
+        <span class="topbar-dl-icon" id="topbarDlIcon" data-icon="download" data-icon-class="icon-sm"></span>
+        <span class="topbar-dl-body">
+          <span class="topbar-dl-row">
+            <span class="topbar-dl-label" id="topbarDlLabel">Đang tải</span>
+            <span class="topbar-dl-pct" id="topbarDlPct">0%</span>
+          </span>
+          <span class="topbar-dl-track">
+            <span class="topbar-dl-fill" id="topbarDlFill"></span>
+          </span>
+        </span>
+      </button>
+
       <button type="button" class="engine-pill" id="engineStatusBtn" title="Cài đặt & bộ nhớ">
         <span class="status-dot" id="headerStatusDot"></span>
         <span class="engine-pill-text" id="headerStatusText">Đang mở…</span>
@@ -34,6 +47,19 @@
       <button type="button" class="btn btn-ghost btn-icon" id="themeToggleBtn" title="Đổi giao diện Sáng / Tối">
         <span id="themeIconWrap" data-icon="sun"></span>
       </button>
+
+      <div class="win-controls" id="winControls" aria-label="Điều khiển cửa sổ">
+        <span class="win-controls-divider" aria-hidden="true"></span>
+        <button type="button" class="win-btn" id="winMinBtn" title="Thu nhỏ">
+          <span data-icon="winMin" data-icon-class="icon-sm"></span>
+        </button>
+        <button type="button" class="win-btn" id="winMaxBtn" title="Phóng to / Khôi phục">
+          <span id="winMaxIcon" data-icon="winMax" data-icon-class="icon-sm"></span>
+        </button>
+        <button type="button" class="win-btn win-btn-close" id="winCloseBtn" title="Đóng ứng dụng">
+          <span data-icon="winClose" data-icon-class="icon-sm"></span>
+        </button>
+      </div>
     </div>
   </header>
 
