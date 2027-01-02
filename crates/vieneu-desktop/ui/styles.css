@@ -2043,14 +2043,18 @@ input[type="range"].slider::-moz-range-thumb {
 }
 
 .progress-fill.running {
-  background-image: linear-gradient(
-    90deg,
-    var(--accent) 0%,
-    hsla(38, 100%, 72%, 0.92) 50%,
-    var(--accent) 100%
-  );
-  background-size: 200% 100%;
-  animation: progressShimmer 1.6s linear infinite;
+  position: relative;
+  overflow: hidden;
+  background: var(--accent);
+}
+.progress-fill.running::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, hsla(38, 100%, 84%, 0.65), transparent);
+  will-change: transform;
+  animation: dlSheenSweep 1.5s linear infinite;
 }
 
 .tab-indicator {
@@ -2115,9 +2119,13 @@ input[type="range"].slider::-moz-range-thumb {
    Frameless Topbar Chrome & Compact Topbar Download Indicator
    ============================================================================ */
 
-@keyframes dlArrowBob {
-  0%, 100% { transform: translate3d(0, -1.2px, 0); }
-  50% { transform: translate3d(0, 1.5px, 0); }
+@keyframes dlRingSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes dlSheenSweep {
+  0% { transform: translate3d(-120%, 0, 0); }
+  100% { transform: translate3d(260%, 0, 0); }
 }
 
 .studio-header {
@@ -2170,6 +2178,7 @@ input[type="range"].slider::-moz-range-thumb {
 }
 
 .topbar-dl-icon {
+  position: relative;
   width: 22px;
   height: 22px;
   border-radius: 50%;
@@ -2180,9 +2189,21 @@ input[type="range"].slider::-moz-range-thumb {
   flex-shrink: 0;
   transition: background-color 0.2s, color 0.2s;
 }
-.topbar-dl-pill.is-running .topbar-dl-icon .icon {
+.topbar-dl-icon .icon {
+  width: 12.5px;
+  height: 12.5px;
+}
+.topbar-dl-pill.is-running .topbar-dl-icon::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  border-top-color: var(--accent);
+  border-right-color: hsla(28, 92%, 56%, 0.38);
+  pointer-events: none;
   will-change: transform;
-  animation: dlArrowBob 1.25s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  animation: dlRingSpin 1.05s linear infinite;
 }
 .topbar-dl-pill.is-done .topbar-dl-icon {
   background: var(--jade-soft);
@@ -2202,22 +2223,23 @@ input[type="range"].slider::-moz-range-thumb {
   flex-shrink: 0;
 }
 .topbar-dl-fill {
+  position: relative;
   display: block;
   height: 100%;
   width: 0%;
   border-radius: 99px;
   background: var(--accent);
-  transition: width 0.24s var(--ease-out), background-color 0.2s;
+  overflow: hidden;
+  transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s;
 }
-.topbar-dl-pill.is-running .topbar-dl-fill {
-  background-image: linear-gradient(
-    90deg,
-    var(--accent) 0%,
-    hsla(38, 100%, 74%, 0.94) 50%,
-    var(--accent) 100%
-  );
-  background-size: 200% 100%;
-  animation: progressShimmer 1.4s linear infinite;
+.topbar-dl-pill.is-running .topbar-dl-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(90deg, transparent, hsla(38, 100%, 84%, 0.72), transparent);
+  will-change: transform;
+  animation: dlSheenSweep 1.35s linear infinite;
 }
 .topbar-dl-pill.is-done .topbar-dl-fill {
   background: var(--jade);
@@ -2289,25 +2311,26 @@ input[type="range"].slider::-moz-range-thumb {
   margin-bottom: 8px;
 }
 .dl-pop-bar-fill {
+  position: relative;
   display: block;
   height: 100%;
   width: 0%;
   border-radius: 99px;
   background: var(--accent);
-  transition: width 0.24s var(--ease-out), background-color 0.2s;
+  overflow: hidden;
+  transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s;
 }
-.dl-popover.is-running .dl-pop-bar-fill {
-  background-image: linear-gradient(
-    90deg,
-    var(--accent) 0%,
-    hsla(38, 100%, 74%, 0.94) 50%,
-    var(--accent) 100%
-  );
-  background-size: 200% 100%;
-  animation: progressShimmer 1.4s linear infinite;
+.dl-popover.is-running .dl-pop-bar-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, hsla(38, 100%, 84%, 0.68), transparent);
+  will-change: transform;
+  animation: dlSheenSweep 1.35s linear infinite;
 }
-.dl-popover.is-done .dl-pop-bar-fill { background: var(--jade); animation: none; }
-.dl-popover.is-error .dl-pop-bar-fill { background: var(--danger); animation: none; }
+.dl-popover.is-done .dl-pop-bar-fill { background: var(--jade); }
+.dl-popover.is-error .dl-pop-bar-fill { background: var(--danger); }
 
 .dl-pop-meta {
   display: flex;
@@ -2717,11 +2740,12 @@ input[type="range"].slider::-moz-range-thumb {
   justify-content: center;
   gap: 1.5px;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 10px;
   font-weight: 600;
   line-height: 1.1;
   text-align: left;
-  min-width: 64px;
+  width: 78px;
 }
 
 .hw-metric-line {
