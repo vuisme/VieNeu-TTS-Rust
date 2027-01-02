@@ -1445,6 +1445,8 @@ input[type="range"].slider::-moz-range-thumb {
 .modal-box {
   width: 100%;
   max-width: 460px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
   background: var(--bg-surface);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-xl);
@@ -1549,6 +1551,126 @@ input[type="range"].slider::-moz-range-thumb {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.about-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 13px;
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  border: 1px solid var(--line-subtle);
+}
+.about-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.about-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.about-ver-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1.5px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-subtle);
+  color: var(--text-secondary);
+}
+.about-license-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--jade);
+  background: var(--jade-soft);
+  border: 1px solid color-mix(in srgb, var(--jade) 28%, transparent);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: filter 0.14s, border-color 0.14s;
+}
+.about-license-pill:hover {
+  filter: brightness(1.08);
+  border-color: color-mix(in srgb, var(--jade) 55%, transparent);
+}
+.about-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.about-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.about-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.14s, border-color 0.14s, background 0.14s;
+}
+.about-link-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--line-strong);
+  background: var(--bg-hover);
+}
+.about-credits-toggle {
+  padding: 6px 0 0;
+  margin-top: 2px;
+  border-top: 1px solid var(--line-subtle);
+  font-size: 12px;
+}
+.about-credits-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.about-credit-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-subtle);
+  text-decoration: none;
+  transition: border-color 0.14s, background 0.14s;
+}
+.about-credit-item:hover {
+  border-color: var(--line-strong);
+  background: var(--bg-hover);
+}
+.about-credit-item strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.about-credit-item span {
+  font-size: 11px;
+  color: var(--text-muted);
 }
 .toast-body { flex: 1; min-width: 0; }
 .toast-action {
@@ -1994,8 +2116,8 @@ input[type="range"].slider::-moz-range-thumb {
    ============================================================================ */
 
 @keyframes dlArrowBob {
-  0%, 100% { transform: translateY(-1px); }
-  50% { transform: translateY(1.8px); }
+  0%, 100% { transform: translate3d(0, -1.2px, 0); }
+  50% { transform: translate3d(0, 1.5px, 0); }
 }
 
 .studio-header {
@@ -2059,7 +2181,8 @@ input[type="range"].slider::-moz-range-thumb {
   transition: background-color 0.2s, color 0.2s;
 }
 .topbar-dl-pill.is-running .topbar-dl-icon .icon {
-  animation: dlArrowBob 1.15s ease-in-out infinite;
+  will-change: transform;
+  animation: dlArrowBob 1.25s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 .topbar-dl-pill.is-done .topbar-dl-icon {
   background: var(--jade-soft);

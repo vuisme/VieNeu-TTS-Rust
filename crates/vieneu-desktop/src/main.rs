@@ -224,6 +224,39 @@ enum WindowUserEvent {
     ToggleMaximize,
     Close,
     SetTheme(bool), // true = dark, false = light
+    OpenUrl(String),
+}
+
+#[cfg(any(
+    target_os = "windows",
+    target_os = "macos",
+    all(target_os = "linux", feature = "linux-webview")
+))]
+fn open_external_url(url: &str) {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://")
+        || trimmed.contains(['\r', '\n', '\0'])
+        || trimmed.len() > 2048
+    {
+        return;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", trimmed])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(trimmed).spawn();
+    }
+    #[cfg(all(target_os = "linux", feature = "linux-webview"))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(trimmed).spawn();
+    }
 }
 
 #[cfg(any(
@@ -290,14 +323,19 @@ fn run_desktop_window(home: &PathBuf, launch_url: &str, state: &DesktopState) {
         .with_autoplay(true)
         .with_clipboard(true)
         .with_ipc_handler(move |req| {
-            let cmd = match req.body().trim() {
-                "win:drag" => Some(WindowUserEvent::Drag),
-                "win:minimize" => Some(WindowUserEvent::Minimize),
-                "win:toggle_maximize" => Some(WindowUserEvent::ToggleMaximize),
-                "win:close" => Some(WindowUserEvent::Close),
-                "win:theme:dark" => Some(WindowUserEvent::SetTheme(true)),
-                "win:theme:light" => Some(WindowUserEvent::SetTheme(false)),
-                _ => None,
+            let body = req.body().trim();
+            let cmd = if let Some(url) = body.strip_prefix("open:") {
+                Some(WindowUserEvent::OpenUrl(url.to_string()))
+            } else {
+                match body {
+                    "win:drag" => Some(WindowUserEvent::Drag),
+                    "win:minimize" => Some(WindowUserEvent::Minimize),
+                    "win:toggle_maximize" => Some(WindowUserEvent::ToggleMaximize),
+                    "win:close" => Some(WindowUserEvent::Close),
+                    "win:theme:dark" => Some(WindowUserEvent::SetTheme(true)),
+                    "win:theme:light" => Some(WindowUserEvent::SetTheme(false)),
+                    _ => None,
+                }
             };
             if let Some(ev) = cmd {
                 let _ = proxy.send_event(ev);
@@ -364,6 +402,9 @@ fn run_desktop_window(home: &PathBuf, launch_url: &str, state: &DesktopState) {
                 }
                 WindowUserEvent::SetTheme(is_dark) => {
                     window.set_theme(Some(if is_dark { Theme::Dark } else { Theme::Light }));
+                }
+                WindowUserEvent::OpenUrl(url) => {
+                    open_external_url(&url);
                 }
             },
             _ => {}

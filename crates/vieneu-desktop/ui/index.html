@@ -934,6 +934,68 @@
             <p style="margin-top:8px;"><strong>3. Quyền Micro:</strong> Bật <strong>VieNeu TTS Rust</strong> trong <strong>System Settings → Privacy &amp; Security → Microphone</strong> (hoặc chạy <code>tccutil reset Microphone com.vieneu.tts-rust</code>).</p>
           </div>
         </div>
+
+        <div class="control-divider" style="margin:6px 0;"></div>
+
+        <div class="about-card" id="settingsAboutCard">
+          <div class="about-head">
+            <div class="about-title-row">
+              <strong>VieNeu TTS Rust</strong>
+              <span class="about-ver-pill" id="aboutVersionText">v0.2.9</span>
+            </div>
+            <a class="about-license-pill" href="https://github.com/vuisme/VieNeu-TTS-Rust/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" title="Xem giấy phép Apache-2.0">Apache-2.0</a>
+          </div>
+          <p class="about-desc">
+            Ứng dụng đọc tiếng Việt tự nhiên 48 kHz &amp; nhân bản giọng nói thuần Rust — chạy cục bộ, không cần Python.
+          </p>
+          <div class="about-links">
+            <a class="about-link-btn" href="https://github.com/vuisme/VieNeu-TTS-Rust" target="_blank" rel="noopener noreferrer">
+              <span data-icon="external" data-icon-class="icon-sm"></span>
+              <span>Mã nguồn GitHub</span>
+            </a>
+            <a class="about-link-btn" href="https://github.com/vuisme/VieNeu-TTS-Rust/releases" target="_blank" rel="noopener noreferrer">
+              <span data-icon="arrowUpCircle" data-icon-class="icon-sm"></span>
+              <span>Phiên bản</span>
+            </a>
+            <a class="about-link-btn" href="https://github.com/vuisme/VieNeu-TTS-Rust/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">
+              <span data-icon="fileText" data-icon-class="icon-sm"></span>
+              <span>Giấy phép</span>
+            </a>
+          </div>
+
+          <button type="button" class="accordion-trigger about-credits-toggle" id="creditsToggleBtn" aria-expanded="false">
+            <span>Ghi công &amp; dự án nền tảng</span>
+            <span class="chevron" data-icon="chevronDown" data-icon-class="icon-sm"></span>
+          </button>
+          <div class="accordion-body" id="creditsBody">
+            <div class="about-credits-list">
+              <a class="about-credit-item" href="https://github.com/pnnbao97/VieNeu-TTS" target="_blank" rel="noopener noreferrer">
+                <strong>VieNeu-TTS</strong>
+                <span>pnnbao97 · Kiến trúc &amp; mô hình gốc</span>
+              </a>
+              <a class="about-credit-item" href="https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo" target="_blank" rel="noopener noreferrer">
+                <strong>VieNeu-TTS v3-Turbo &amp; v3-Nano</strong>
+                <span>pnnbao-ump · Bộ trọng số 48 kHz / 24 kHz</span>
+              </a>
+              <a class="about-credit-item" href="https://huggingface.co/blaze-voice-ai/vienue-v3-turbo-enhanced" target="_blank" rel="noopener noreferrer">
+                <strong>v3-Turbo Enhanced</strong>
+                <span>blaze-voice-ai · Bản tinh chỉnh nâng cao</span>
+              </a>
+              <a class="about-credit-item" href="https://github.com/pnnbao97/sea-g2p" target="_blank" rel="noopener noreferrer">
+                <strong>sea-g2p</strong>
+                <span>pnnbao97 · Chuẩn hoá &amp; phát âm tiếng Việt</span>
+              </a>
+              <a class="about-credit-item" href="https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano" target="_blank" rel="noopener noreferrer">
+                <strong>MOSS Audio Tokenizer</strong>
+                <span>OpenMOSS-Team · Codec âm thanh 48 kHz</span>
+              </a>
+              <a class="about-credit-item" href="https://github.com/huggingface/candle" target="_blank" rel="noopener noreferrer">
+                <strong>Candle &amp; ONNX Runtime</strong>
+                <span>Hugging Face · Microsoft · Động cơ suy luận</span>
+              </a>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="modal-footer" style="justify-content:space-between;">

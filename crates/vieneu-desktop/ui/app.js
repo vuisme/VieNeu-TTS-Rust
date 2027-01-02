@@ -654,6 +654,7 @@
     const ver = data.version || "0.2.9";
 
     $("settingsVersionText").textContent = `v${ver}`;
+    if ($("aboutVersionText")) $("aboutVersionText").textContent = `v${ver}`;
     $("updCurrentVer").textContent = `v${ver}`;
     if (!state.updateInfo?.has_update) {
       $("versionPillText").textContent = `v${ver}`;
@@ -2209,7 +2210,9 @@
     const failed = snap.state === "failed";
     state.topbarDlTarget = snap.target || null;
 
-    wrap.style.display = "inline-flex";
+    if (wrap.style.display !== "inline-flex") {
+      wrap.style.display = "inline-flex";
+    }
     btn.classList.toggle("is-running", running);
     btn.classList.toggle("is-done", done);
     btn.classList.toggle("is-error", failed);
@@ -2221,7 +2224,12 @@
 
     const shortName = formatDownloadShortName(snap.target);
     const barPct = done ? 100 : Math.max(6, Math.min(100, pct));
-    $("topbarDlIcon").innerHTML = icon(done ? "check" : failed ? "alert" : "download", "icon-sm");
+    const iconEl = $("topbarDlIcon");
+    const desiredIcon = done ? "check" : failed ? "alert" : "download";
+    if (iconEl && iconEl.dataset.dlIconKind !== desiredIcon) {
+      iconEl.dataset.dlIconKind = desiredIcon;
+      iconEl.innerHTML = icon(desiredIcon, "icon-sm");
+    }
     $("topbarDlFill").style.width = `${barPct}%`;
     btn.title = running
       ? `${shortName} (${pct}%) — bấm xem chi tiết`
@@ -2814,6 +2822,19 @@
     wireAccordion("advToggleBtn", "advBody");
     wireAccordion("externalHubToggleBtn", "externalHubBody");
     wireAccordion("macGuideToggleBtn", "macGuideBody");
+    wireAccordion("creditsToggleBtn", "creditsBody");
+
+    // Open external https:// links cleanly in the OS default browser when inside native WebView
+    document.addEventListener("click", (e) => {
+      const link = e.target.closest && e.target.closest('a[target="_blank"][href^="https://"]');
+      if (!link) return;
+      if (window.ipc && typeof window.ipc.postMessage === "function") {
+        e.preventDefault();
+        try {
+          window.ipc.postMessage(`open:${link.href}`);
+        } catch {}
+      }
+    });
 
     // Onboarding & Models
     $("quickDownloadRecBtn").addEventListener("click", () => {
