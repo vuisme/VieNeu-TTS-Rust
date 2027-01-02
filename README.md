@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/vuisme/VieNeu-TTS-Rust/actions/workflows/ci.yml/badge.svg)](https://github.com/vuisme/VieNeu-TTS-Rust/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/vuisme/VieNeu-TTS-Rust?color=f97316&label=Release)](https://github.com/vuisme/VieNeu-TTS-Rust/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/vuisme/VieNeu-TTS-Rust/total?color=6366f1&label=Downloads)](https://github.com/vuisme/VieNeu-TTS-Rust/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-22d3ee.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20(x86__64%20%26%20ARM64)%20%7C%20macOS%20%7C%20Docker-10b981.svg)](https://github.com/vuisme/VieNeu-TTS-Rust/releases/latest)
 
