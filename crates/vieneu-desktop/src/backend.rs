@@ -72,8 +72,166 @@ const UI_FAVICON_SVG: &str = include_str!("../ui/favicon.svg");
 const BUNDLED_VOICES_JSON: &str = include_str!("../../../assets/voices_v3_turbo.json");
 
 // ============================================================================
-// Runtime Configuration & Shared State
+// Runtime Configuration, Persistent Settings & Shared State
 // ============================================================================
+
+const SETTINGS_FILE_NAME: &str = "desktop_settings.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(default)]
+pub struct PersistedUiPrefs {
+    pub theme: Option<String>,
+    pub selected_voice: Option<String>,
+    pub speed: Option<f32>,
+    pub format: Option<String>,
+    pub prosody: Option<String>,
+    pub style: Option<String>,
+    pub emotion: Option<String>,
+    pub emotion_strength: Option<f32>,
+    pub temperature: Option<f32>,
+    pub top_p: Option<f32>,
+    pub top_k: Option<usize>,
+    pub repetition_penalty: Option<f32>,
+    pub max_chars: Option<usize>,
+    pub clone_candidates: Option<usize>,
+    pub nano_steps: Option<usize>,
+    pub nano_cfg: Option<f32>,
+    pub nano_sway: Option<f32>,
+}
+
+impl PersistedUiPrefs {
+    pub fn merge_from(&mut self, patch: PersistedUiPrefs) {
+        if let Some(t) = patch.theme
+            && matches!(t.as_str(), "dark" | "light")
+        {
+            self.theme = Some(t);
+        }
+        if let Some(v) = patch.selected_voice {
+            let trimmed = v.trim();
+            if !trimmed.is_empty() && trimmed.len() <= 128 {
+                self.selected_voice = Some(trimmed.to_string());
+            }
+        }
+        if let Some(v) = patch.speed
+            && v.is_finite()
+        {
+            self.speed = Some(v.clamp(0.5, 2.0));
+        }
+        if let Some(f) = patch.format
+            && matches!(f.as_str(), "wav" | "mp3" | "flac" | "opus" | "aac")
+        {
+            self.format = Some(f);
+        }
+        if let Some(p) = patch.prosody
+            && matches!(p.as_str(), "auto" | "expressive" | "off")
+        {
+            self.prosody = Some(p);
+        }
+        if let Some(s) = patch.style
+            && matches!(s.as_str(), "auto" | "tu_nhien" | "tin_tuc" | "doc_truyen")
+        {
+            self.style = Some(s);
+        }
+        if let Some(e) = patch.emotion {
+            let trimmed = e.trim();
+            if !trimmed.is_empty() && trimmed.len() <= 40 {
+                self.emotion = Some(trimmed.to_string());
+            }
+        }
+        if let Some(v) = patch.emotion_strength
+            && v.is_finite()
+        {
+            self.emotion_strength = Some(v.clamp(0.0, 2.0));
+        }
+        if let Some(v) = patch.temperature
+            && v.is_finite()
+        {
+            self.temperature = Some(v.clamp(0.0, 1.5));
+        }
+        if let Some(v) = patch.top_p
+            && v.is_finite()
+        {
+            self.top_p = Some(v.clamp(0.1, 1.0));
+        }
+        if let Some(v) = patch.top_k {
+            self.top_k = Some(v.min(100));
+        }
+        if let Some(v) = patch.repetition_penalty
+            && v.is_finite()
+        {
+            self.repetition_penalty = Some(v.clamp(1.0, 2.0));
+        }
+        if let Some(v) = patch.max_chars {
+            self.max_chars = Some(v.clamp(60, 400));
+        }
+        if let Some(v) = patch.clone_candidates {
+            self.clone_candidates = Some(v.clamp(1, 4));
+        }
+        if let Some(v) = patch.nano_steps {
+            self.nano_steps = Some(v.clamp(1, 64));
+        }
+        if let Some(v) = patch.nano_cfg
+            && v.is_finite()
+        {
+            self.nano_cfg = Some(v.clamp(0.0, 10.0));
+        }
+        if let Some(v) = patch.nano_sway
+            && v.is_finite()
+        {
+            self.nano_sway = Some(v.clamp(-2.0, 2.0));
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PersistedDesktopSettings {
+    pub device: String,
+    pub auto_release_ram: bool,
+    pub active_model: Option<String>,
+    pub ui: PersistedUiPrefs,
+}
+
+impl Default for PersistedDesktopSettings {
+    fn default() -> Self {
+        Self {
+            device: "cpu".to_string(),
+            auto_release_ram: true,
+            active_model: None,
+            ui: PersistedUiPrefs::default(),
+        }
+    }
+}
+
+pub fn load_persisted_settings(home: &Path) -> PersistedDesktopSettings {
+    let path = home.join(SETTINGS_FILE_NAME);
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return PersistedDesktopSettings::default();
+    };
+    serde_json::from_str::<PersistedDesktopSettings>(raw.trim_start_matches('\u{feff}'))
+        .unwrap_or_default()
+}
+
+pub fn save_persisted_settings(home: &Path, settings: &PersistedDesktopSettings) {
+    let _ = std::fs::create_dir_all(home);
+    let path = home.join(SETTINGS_FILE_NAME);
+    let tmp = home.join(format!("{SETTINGS_FILE_NAME}.tmp"));
+    let Ok(bytes) = serde_json::to_vec_pretty(settings) else {
+        return;
+    };
+    if std::fs::write(&tmp, &bytes).is_ok() {
+        if std::fs::rename(&tmp, &path).is_err() {
+            // On Windows, `rename` fails if destination already exists.
+            let _ = std::fs::remove_file(&path);
+            if std::fs::rename(&tmp, &path).is_err() {
+                let _ = std::fs::write(&path, &bytes);
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+    } else {
+        let _ = std::fs::write(&path, &bytes);
+    }
+}
 
 #[derive(Clone)]
 pub struct WorkerConfig {
@@ -99,6 +257,46 @@ impl WorkerConfig {
             want_cuda: false, // CPU by default
             idle_timeout_secs: DEFAULT_IDLE_TIMEOUT_SECS, // Auto-release RAM & GPU after 20s idle
         }
+    }
+
+    /// Loads saved user settings from `<home>/desktop_settings.json` with safe hardware & model
+    /// fallbacks so restarting the app preserves GPU/CPU mode, active model, auto-release RAM,
+    /// and UI preferences.
+    pub fn load_for_home(home: PathBuf) -> (Self, PersistedUiPrefs) {
+        let saved = load_persisted_settings(&home);
+        let mut cfg = Self::default_for_home(home.clone());
+
+        if let Some(ref model_id) = saved.active_model
+            && let Ok(parsed) = parse_model_choice(&home, model_id)
+        {
+            let pref_backend = if matches!(parsed, ModelVariant::Nano) {
+                BackendPreference::Onnx
+            } else {
+                BackendPreference::Auto
+            };
+            if is_variant_ready(&home, &parsed, pref_backend) {
+                cfg.variant = parsed;
+                cfg.backend = pref_backend;
+            }
+        }
+
+        cfg.idle_timeout_secs = if saved.auto_release_ram {
+            DEFAULT_IDLE_TIMEOUT_SECS
+        } else {
+            0
+        };
+
+        if saved.device.eq_ignore_ascii_case("gpu") && !matches!(cfg.variant, ModelVariant::Nano) {
+            let gpu = crate::cuda_runtime::inspect_gpu_support(&home);
+            if gpu.gpu_ready
+                && (has_cuda_onnx_provider(&home)
+                    || crate::cuda_runtime::ensure_windows_cuda_loaded(&home).is_ok())
+            {
+                cfg.want_cuda = true;
+            }
+        }
+
+        (cfg, saved.ui)
     }
 }
 
@@ -355,6 +553,7 @@ pub struct DesktopState {
     pub home: PathBuf,
     pub downloads_dir: PathBuf,
     pub meta: Arc<RwLock<DesktopMeta>>,
+    pub ui_prefs: Arc<RwLock<PersistedUiPrefs>>,
     pub tx: mpsc::Sender<EngineCmd>,
     pub downloads: Arc<DownloadManager>,
     pub synth_tracker: Arc<SynthTracker>,
@@ -371,6 +570,7 @@ impl DesktopState {
         tx: mpsc::Sender<EngineCmd>,
         model_loaded: Arc<AtomicBool>,
     ) -> (Self, Arc<RwLock<DesktopMeta>>) {
+        let saved_ui = load_persisted_settings(&home).ui;
         let preset_infos = load_presets_with_fallback(&home, &cfg.variant);
         let default_voice = pick_default_voice(&preset_infos);
         let is_nano = cfg.variant.is_nano_path(&home);
@@ -399,6 +599,7 @@ impl DesktopState {
             home,
             downloads_dir,
             meta: meta.clone(),
+            ui_prefs: Arc::new(RwLock::new(saved_ui)),
             tx,
             downloads: Arc::new(DownloadManager::new()),
             synth_tracker: Arc::new(SynthTracker::new()),
@@ -410,6 +611,34 @@ impl DesktopState {
 
     pub fn read_meta(&self) -> std::sync::RwLockReadGuard<'_, DesktopMeta> {
         self.meta.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn read_ui_prefs(&self) -> PersistedUiPrefs {
+        self.ui_prefs
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn persist_settings(&self) {
+        let (device, auto_release_ram, active_model) = {
+            let m = self.read_meta();
+            (
+                if m.want_cuda { "gpu" } else { "cpu" }.to_string(),
+                m.idle_timeout_secs > 0,
+                Some(variant_to_label(&m.variant)),
+            )
+        };
+        let ui = self.read_ui_prefs();
+        save_persisted_settings(
+            &self.home,
+            &PersistedDesktopSettings {
+                device,
+                auto_release_ram,
+                active_model,
+                ui,
+            },
+        );
     }
 }
 
@@ -2174,6 +2403,7 @@ fn build_status_json(state: &DesktopState) -> Value {
             "models": models,
             "custom_models": custom_models,
         },
+        "preferences": state.read_ui_prefs(),
         "download": state.downloads.snapshot(),
     })
 }
@@ -2348,6 +2578,7 @@ struct SettingsRequest {
     device: Option<String>,
     auto_release_ram: Option<bool>,
     active_model: Option<String>,
+    ui: Option<PersistedUiPrefs>,
 }
 
 fn parse_model_choice(home: &Path, raw: &str) -> Result<ModelVariant, String> {
@@ -2363,6 +2594,16 @@ async fn handle_settings(
     State(state): State<DesktopState>,
     Json(req): Json<SettingsRequest>,
 ) -> Response {
+    if let Some(ui_patch) = req.ui {
+        if let Ok(mut prefs) = state.ui_prefs.write() {
+            prefs.merge_from(ui_patch);
+        }
+        if req.device.is_none() && req.auto_release_ram.is_none() && req.active_model.is_none() {
+            state.persist_settings();
+            return Json(build_status_json(&state)).into_response();
+        }
+    }
+
     let (mut variant, mut backend, mut want_cuda, mut idle_timeout_secs) = {
         let m = state.read_meta();
         (m.variant.clone(), m.backend_pref, m.want_cuda, m.idle_timeout_secs)
@@ -2460,6 +2701,7 @@ async fn handle_settings(
             if let Ok(mut m) = state.meta.write() {
                 m.fallback_notice = fallback_notice;
             }
+            state.persist_settings();
             Json(build_status_json(&state)).into_response()
         }
         Ok(Err(e)) => err_json(StatusCode::BAD_REQUEST, e),
@@ -3457,6 +3699,7 @@ async fn handle_models_download(
                                     })
                                     .await;
                                 let _ = rrx.await;
+                                state_clone.persist_settings();
                             }
                             state_clone.downloads.finish_ok(
                                 "Đã tải xong Bộ tăng tốc GPU NVIDIA CUDA (tương thích Driver CUDA 12 & 13)!".to_string(),
@@ -3508,7 +3751,10 @@ async fn handle_models_download(
                     && let Some(new_variant) = activate_variant
                     && is_variant_ready(&home, &new_variant, opts.backend)
                 {
-                    let idle = state_clone.read_meta().idle_timeout_secs;
+                    let (idle, keep_gpu) = {
+                        let m = state_clone.read_meta();
+                        (m.idle_timeout_secs, m.want_cuda && !matches!(new_variant, ModelVariant::Nano))
+                    };
                     let (rtx, rrx) = oneshot::channel();
                     let _ = state_clone
                         .tx
@@ -3517,13 +3763,14 @@ async fn handle_models_download(
                                 home: home.clone(),
                                 variant: new_variant,
                                 backend: opts.backend,
-                                want_cuda: false,
+                                want_cuda: keep_gpu,
                                 idle_timeout_secs: idle,
                             },
                             reply: rtx,
                         })
                         .await;
                     let _ = rrx.await;
+                    state_clone.persist_settings();
                 }
                 state_clone
                     .downloads
@@ -3674,6 +3921,7 @@ async fn handle_models_storage_delete(
                     })
                     .await;
                 let _ = rrx.await;
+                state.persist_settings();
             }
             crate::cuda_runtime::delete_cuda_runtime_dir(home)
         }
@@ -3850,7 +4098,10 @@ async fn maybe_activate_first_model(state: &DesktopState, dest_dir: PathBuf) {
     if !is_variant_ready(&state.home, &cv, BackendPreference::Auto) {
         return;
     }
-    let idle = state.read_meta().idle_timeout_secs;
+    let (idle, keep_gpu) = {
+        let m = state.read_meta();
+        (m.idle_timeout_secs, m.want_cuda)
+    };
     let (rtx, rrx) = oneshot::channel();
     if state
         .tx
@@ -3859,7 +4110,7 @@ async fn maybe_activate_first_model(state: &DesktopState, dest_dir: PathBuf) {
                 home: state.home.clone(),
                 variant: cv,
                 backend: BackendPreference::Auto,
-                want_cuda: false,
+                want_cuda: keep_gpu,
                 idle_timeout_secs: idle,
             },
             reply: rtx,
@@ -3868,6 +4119,7 @@ async fn maybe_activate_first_model(state: &DesktopState, dest_dir: PathBuf) {
         .is_ok()
     {
         let _ = rrx.await;
+        state.persist_settings();
     }
 }
 
@@ -4833,6 +5085,60 @@ mod tests {
         assert_eq!(hit.status(), StatusCode::OK);
         assert!(flag.load(Ordering::Acquire));
         assert_eq!(state.synth_tracker.snapshot().state, "cancelled");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn test_desktop_settings_persist_and_reload_across_restart() {
+        let (state, root, _) = make_test_state();
+        let app = build_router(state);
+
+        // Save both engine setting (auto_release_ram=false) and UI prefs via /api/settings
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/settings")
+                    .header("x-vieneu-session", "test-token-123")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "auto_release_ram": false,
+                            "ui": {
+                                "theme": "light",
+                                "selected_voice": "Ngọc Huyền",
+                                "speed": 1.15,
+                                "format": "mp3",
+                                "prosody": "expressive",
+                                "emotion": "happy",
+                                "emotion_strength": 1.4
+                            }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 256 * 1024).await.unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["runtime"]["auto_release_ram"], false);
+        assert_eq!(v["preferences"]["theme"], "light");
+        assert_eq!(v["preferences"]["selected_voice"], "Ngọc Huyền");
+        assert_eq!(v["preferences"]["format"], "mp3");
+
+        // Simulate app restart by calling WorkerConfig::load_for_home on the same directory
+        let (reloaded_cfg, reloaded_ui) = WorkerConfig::load_for_home(root.clone());
+        assert_eq!(reloaded_cfg.idle_timeout_secs, 0);
+        assert_eq!(reloaded_ui.theme.as_deref(), Some("light"));
+        assert_eq!(reloaded_ui.selected_voice.as_deref(), Some("Ngọc Huyền"));
+        assert_eq!(reloaded_ui.format.as_deref(), Some("mp3"));
+        assert_eq!(reloaded_ui.prosody.as_deref(), Some("expressive"));
+        assert_eq!(reloaded_ui.emotion.as_deref(), Some("happy"));
+        assert!((reloaded_ui.speed.unwrap() - 1.15).abs() < 1e-4);
 
         let _ = std::fs::remove_dir_all(&root);
     }

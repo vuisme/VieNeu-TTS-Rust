@@ -116,7 +116,8 @@ fn main() {
     let downloads_dir = default_downloads_dir(&home);
     let session_token = generate_session_token();
 
-    let initial_cfg = WorkerConfig::default_for_home(home.clone());
+    let (initial_cfg, initial_ui_prefs) = WorkerConfig::load_for_home(home.clone());
+    let initial_is_dark = initial_ui_prefs.theme.as_deref() != Some("light");
     let model_loaded = Arc::new(AtomicBool::new(false));
 
     // Placeholder meta initialized before worker spawn; worker owns the engine exclusively.
@@ -200,7 +201,7 @@ fn main() {
     }
 
     let launch_url = format!("http://127.0.0.1:{}/?s={}", addr.port(), session_token);
-    run_desktop_window(&home, &launch_url, &state);
+    run_desktop_window(&home, &launch_url, &state, initial_is_dark);
     shutdown_worker(&state);
 }
 
@@ -264,7 +265,12 @@ fn open_external_url(url: &str) {
     target_os = "macos",
     all(target_os = "linux", feature = "linux-webview")
 ))]
-fn run_desktop_window(home: &PathBuf, launch_url: &str, state: &DesktopState) {
+fn run_desktop_window(
+    home: &PathBuf,
+    launch_url: &str,
+    state: &DesktopState,
+    initial_is_dark: bool,
+) {
     use tao::{
         dpi::LogicalSize,
         event::{Event, WindowEvent},
@@ -282,7 +288,11 @@ fn run_desktop_window(home: &PathBuf, launch_url: &str, state: &DesktopState) {
         .with_title(&window_title)
         .with_inner_size(LogicalSize::new(1240.0, 820.0))
         .with_min_inner_size(LogicalSize::new(920.0, 620.0))
-        .with_theme(Some(Theme::Dark));
+        .with_theme(Some(if initial_is_dark {
+            Theme::Dark
+        } else {
+            Theme::Light
+        }));
 
     #[cfg(target_os = "windows")]
     let chrome_mode = {
@@ -413,7 +423,12 @@ fn run_desktop_window(home: &PathBuf, launch_url: &str, state: &DesktopState) {
 }
 
 #[cfg(all(target_os = "linux", not(feature = "linux-webview")))]
-fn run_desktop_window(home: &PathBuf, launch_url: &str, state: &DesktopState) {
+fn run_desktop_window(
+    home: &PathBuf,
+    launch_url: &str,
+    state: &DesktopState,
+    _initial_is_dark: bool,
+) {
     use std::time::Duration;
     let profile_dir = home.join("desktop_profile");
     let _ = std::fs::create_dir_all(&profile_dir);

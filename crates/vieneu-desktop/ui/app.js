@@ -248,11 +248,116 @@
   function applyTheme(t) {
     state.theme = t === "light" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", state.theme);
-    localStorage.setItem("vn_theme", state.theme);
+    try { localStorage.setItem("vn_theme", state.theme); } catch {}
     $("themeIconWrap").innerHTML = icon(state.theme === "dark" ? "sun" : "moon");
     postWindowCmd(state.theme === "dark" ? "win:theme:dark" : "win:theme:light");
     drawWaveform();
     drawTrimCanvas();
+  }
+
+  // Persistent UI preferences saved to <home>/desktop_settings.json (survives ephemeral port changes)
+  let prefsHydrated = false;
+  let prefsSaveTimer = null;
+  let prefsPendingPatch = {};
+
+  function flushUiPrefs() {
+    if (prefsSaveTimer) {
+      clearTimeout(prefsSaveTimer);
+      prefsSaveTimer = null;
+    }
+    const patch = prefsPendingPatch;
+    prefsPendingPatch = {};
+    if (!patch || !Object.keys(patch).length || window.__VIENEU_PREVIEW_ADAPTER__) return;
+    apiFetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ui: patch }),
+    }).catch(() => {});
+  }
+
+  function saveUiPrefs(patch, immediate = false) {
+    if (!prefsHydrated || !patch || window.__VIENEU_PREVIEW_ADAPTER__) return;
+    Object.assign(prefsPendingPatch, patch);
+    if (immediate) {
+      flushUiPrefs();
+      return;
+    }
+    if (prefsSaveTimer) clearTimeout(prefsSaveTimer);
+    prefsSaveTimer = setTimeout(flushUiPrefs, 240);
+  }
+
+  function applyPersistedUiPrefs(prefs) {
+    prefsHydrated = true;
+    if (!prefs || typeof prefs !== "object") return;
+
+    if (prefs.theme === "dark" || prefs.theme === "light") {
+      applyTheme(prefs.theme);
+    }
+    if (typeof prefs.selected_voice === "string" && prefs.selected_voice.trim()) {
+      state.selectedVoice = prefs.selected_voice.trim();
+      if (state.presets.length || state.customVoices.length) {
+        renderVoiceSelect();
+        renderSelectedVoiceCard();
+        renderCustomVoices();
+        renderPresetVoices();
+      }
+    }
+    if (typeof prefs.speed === "number" && $("speedSlider")) {
+      $("speedSlider").value = String(prefs.speed);
+      $("speedVal").textContent = `${Number(prefs.speed).toFixed(2)}×`;
+    }
+    if (typeof prefs.format === "string" && $("formatSelect")) {
+      $("formatSelect").value = prefs.format;
+    }
+    if (typeof prefs.prosody === "string" && $("prosodySelect")) {
+      $("prosodySelect").value = prefs.prosody;
+    }
+    if (typeof prefs.style === "string" && $("styleSelect")) {
+      $("styleSelect").value = prefs.style;
+    }
+    if (typeof prefs.emotion === "string" && prefs.emotion) {
+      const found = EMOTIONS.find((x) => x.id === prefs.emotion);
+      if (found) {
+        state.emotion = found.id;
+        $("emotionActiveLabel").textContent = found.label;
+        $("emotionChips")?.querySelectorAll(".chip").forEach((c) =>
+          c.classList.toggle("active", c.dataset.emotion === state.emotion)
+        );
+      }
+    }
+    if (typeof prefs.emotion_strength === "number" && $("emotionStrengthSlider")) {
+      $("emotionStrengthSlider").value = String(prefs.emotion_strength);
+      $("emotionStrengthVal").textContent = Number(prefs.emotion_strength).toFixed(1);
+    }
+    if (typeof prefs.temperature === "number" && $("tempSlider")) {
+      $("tempSlider").value = String(prefs.temperature);
+      $("tempVal").textContent = Number(prefs.temperature).toFixed(2);
+    }
+    if (typeof prefs.top_p === "number" && $("topPSlider")) {
+      $("topPSlider").value = String(prefs.top_p);
+      $("topPVal").textContent = Number(prefs.top_p).toFixed(2);
+    }
+    if (typeof prefs.top_k === "number" && $("topKInput")) {
+      $("topKInput").value = String(prefs.top_k);
+    }
+    if (typeof prefs.repetition_penalty === "number" && $("repPenaltyInput")) {
+      $("repPenaltyInput").value = String(prefs.repetition_penalty);
+    }
+    if (typeof prefs.max_chars === "number" && $("maxCharsInput")) {
+      $("maxCharsInput").value = String(prefs.max_chars);
+    }
+    if (typeof prefs.clone_candidates === "number" && $("cloneCandInput")) {
+      $("cloneCandInput").value = String(prefs.clone_candidates);
+    }
+    if (typeof prefs.nano_steps === "number" && $("nanoStepsInput")) {
+      $("nanoStepsInput").value = String(prefs.nano_steps);
+    }
+    if (typeof prefs.nano_cfg === "number" && $("nanoCfgInput")) {
+      $("nanoCfgInput").value = String(prefs.nano_cfg);
+    }
+    if (typeof prefs.nano_sway === "number" && $("nanoSwayInput")) {
+      $("nanoSwayInput").value = String(prefs.nano_sway);
+    }
   }
 
   // Tabs with smooth spring pill
@@ -648,6 +753,9 @@
   // Status, Hardware Recommendation & Settings
   function renderStatus(data) {
     state.status = data;
+    if (!prefsHydrated) {
+      applyPersistedUiPrefs(data.preferences);
+    }
     const rt = data.runtime || {};
     const st = data.storage || {};
     const hw = data.hardware || {};
@@ -2497,9 +2605,11 @@
       drawTrimCanvas();
     });
 
-    $("themeToggleBtn").addEventListener("click", () =>
-      applyTheme(state.theme === "dark" ? "light" : "dark")
-    );
+    $("themeToggleBtn").addEventListener("click", () => {
+      const next = state.theme === "dark" ? "light" : "dark";
+      applyTheme(next);
+      saveUiPrefs({ theme: next }, true);
+    });
     $("settingsBtn").addEventListener("click", () => openModal("settingsModal"));
     $("engineStatusBtn").addEventListener("click", () => openModal("settingsModal"));
 
@@ -2747,6 +2857,7 @@
       $("emotionChips").querySelectorAll(".chip").forEach((c) =>
         c.classList.toggle("active", c.dataset.emotion === state.emotion)
       );
+      saveUiPrefs({ emotion: state.emotion }, true);
     });
 
     // Composer controls
@@ -2791,6 +2902,7 @@
       renderSelectedVoiceCard();
       renderCustomVoices();
       renderPresetVoices();
+      saveUiPrefs({ selected_voice: state.selectedVoice }, true);
     });
     $("openVoicesTabBtn").addEventListener("click", () => switchTab("voices"));
     $("previewSelectedVoiceBtn").addEventListener("click", () => {
@@ -2798,16 +2910,61 @@
       previewVoice(state.selectedVoice, v ? v.name : state.selectedVoice);
     });
     $("speedSlider").addEventListener("input", (e) => {
-      $("speedVal").textContent = `${Number(e.target.value).toFixed(2)}×`;
+      const v = Number(e.target.value);
+      $("speedVal").textContent = `${v.toFixed(2)}×`;
+      saveUiPrefs({ speed: v });
+    });
+    $("formatSelect").addEventListener("change", (e) => {
+      saveUiPrefs({ format: e.target.value }, true);
+    });
+    $("prosodySelect").addEventListener("change", (e) => {
+      saveUiPrefs({ prosody: e.target.value }, true);
+    });
+    $("styleSelect").addEventListener("change", (e) => {
+      saveUiPrefs({ style: e.target.value }, true);
     });
     $("emotionStrengthSlider").addEventListener("input", (e) => {
-      $("emotionStrengthVal").textContent = Number(e.target.value).toFixed(1);
+      const v = Number(e.target.value);
+      $("emotionStrengthVal").textContent = v.toFixed(1);
+      saveUiPrefs({ emotion_strength: v });
     });
     $("tempSlider").addEventListener("input", (e) => {
-      $("tempVal").textContent = Number(e.target.value).toFixed(2);
+      const v = Number(e.target.value);
+      $("tempVal").textContent = v.toFixed(2);
+      saveUiPrefs({ temperature: v });
     });
     $("topPSlider").addEventListener("input", (e) => {
-      $("topPVal").textContent = Number(e.target.value).toFixed(2);
+      const v = Number(e.target.value);
+      $("topPVal").textContent = v.toFixed(2);
+      saveUiPrefs({ top_p: v });
+    });
+    $("topKInput").addEventListener("change", (e) => {
+      const v = parseInt(e.target.value, 10);
+      if (Number.isFinite(v)) saveUiPrefs({ top_k: v });
+    });
+    $("repPenaltyInput").addEventListener("change", (e) => {
+      const v = Number(e.target.value);
+      if (Number.isFinite(v)) saveUiPrefs({ repetition_penalty: v });
+    });
+    $("maxCharsInput").addEventListener("change", (e) => {
+      const v = parseInt(e.target.value, 10);
+      if (Number.isFinite(v)) saveUiPrefs({ max_chars: v });
+    });
+    $("cloneCandInput").addEventListener("change", (e) => {
+      const v = parseInt(e.target.value, 10);
+      if (Number.isFinite(v)) saveUiPrefs({ clone_candidates: v });
+    });
+    $("nanoStepsInput").addEventListener("change", (e) => {
+      const v = parseInt(e.target.value, 10);
+      if (Number.isFinite(v)) saveUiPrefs({ nano_steps: v });
+    });
+    $("nanoCfgInput").addEventListener("change", (e) => {
+      const v = Number(e.target.value);
+      if (Number.isFinite(v)) saveUiPrefs({ nano_cfg: v });
+    });
+    $("nanoSwayInput").addEventListener("change", (e) => {
+      const v = Number(e.target.value);
+      if (Number.isFinite(v)) saveUiPrefs({ nano_sway: v });
     });
     const wireAccordion = (btnId, bodyId) => {
       const btn = $(btnId);
@@ -2964,6 +3121,7 @@
       const use = e.target.closest("[data-use-voice]");
       if (use) {
         state.selectedVoice = use.dataset.useVoice;
+        saveUiPrefs({ selected_voice: state.selectedVoice }, true);
         renderVoiceSelect();
         renderSelectedVoiceCard();
         renderCustomVoices();
@@ -3152,6 +3310,7 @@
         showToast(`Đã lưu giọng "${data.name}".`, "success");
         await refreshVoices();
         state.selectedVoice = data.id;
+        saveUiPrefs({ selected_voice: state.selectedVoice }, true);
         renderVoiceSelect();
         renderSelectedVoiceCard();
         switchTab("voices");
@@ -3197,6 +3356,7 @@
       if (!state.currentTrack) return;
       saveBlobToDesktop(state.currentTrack.blob, state.currentTrack.fileName || "vieneu_audio.wav");
     });
+    window.addEventListener("beforeunload", flushUiPrefs);
   }
 
   // Heartbeat for Linux non-webview fallback lifecycle
@@ -3231,8 +3391,7 @@
   requestAnimationFrame(moveTabIndicator);
   ensureDownloadEvents();
   ensureSynthEvents();
-  refreshStatus();
-  refreshVoices();
+  refreshStatus().then(() => refreshVoices());
   startTelemetryLoop();
   setTimeout(() => checkForUpdates(true), 1200);
   startHeartbeat();
